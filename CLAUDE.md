@@ -43,7 +43,8 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
   Queue/                  DownloadManager: the queue (max simultaneous downloads, pause/resume/remove, events for the UI)
   Http/                   HttpClient setup, resource probing, request helpers
   Files/                  File-name resolution/sanitising, collision-free paths
-  Storage/                IDownloadStateStore + JSON implementation (SQLite comes in Phase 2), AppFolders
+  Storage/                IDownloadStateStore + JSON implementation, JsonDownloadHistory (finished downloads),
+                          AppFolders (SQLite replaces the JSON files later in Phase 2)
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
   ViewModels/             Main window, rows, Add Download and Settings; no Avalonia types, so testable without a UI
   Views/                  Windows (XAML) and WindowDialogs, the Avalonia implementation of Services/IDialogs
@@ -63,6 +64,9 @@ Key engine behaviour:
   `Queued` so they carry on next time; a download still saved as `Downloading` means the app crashed, so it loads
   as `Paused` with `WasInterrupted`. Events come on background threads: the UI must post them to its dispatcher,
   never block on it.
+- Finished downloads: the engine deletes their saved state; `DownloadManager` (given an `IDownloadHistory`) keeps
+  them in `history.json` so they stay listed after a restart. Removing or clearing them never deletes the files.
+  The CLI uses no history.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 
@@ -73,5 +77,7 @@ Key engine behaviour:
 - Warnings are errors (`Directory.Build.props`). Keep the build clean.
 - Build: `dotnet build`. Test: `dotnet test`. Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
   the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>`. The app and the CLI share their data folder.
-- App: view models talk to windows, the clipboard and the file manager only through `IDialogs`. After changing a
+- App: view models talk to windows, the clipboard and the file manager only through `IDialogs`. Drop-down menus of
+  choices (speed limits, downloads at once) are `MenuChoice` lists shown with the `ChoiceTemplate` and `ChoiceMenuItem`
+  resources in MainWindow. Dialogs put their buttons in a `Border.dialogFooter`. After changing a
   window, run the app tests and look at the screenshots in light and dark mode. Only one copy of the app runs at a time.

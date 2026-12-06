@@ -1,18 +1,22 @@
 # FileDownloadr roadmap
 
 ## Current status (2026-12-06)
-Phase 1 is complete. In Phase 2 the queue, speed limiter and a first version of the desktop app are done: the
-Avalonia app (`src/FileDownloadr.App`) has the download list, Add Download and Settings dialogs, pause/resume/remove,
-and overall and per-download speed limits. 224 tests pass (`dotnet test`: 185 engine, 39 app) and the build has no
-warnings. **Next step: try the app on real downloads** (`dotnet run --project src/FileDownloadr.App`), then
-SQLite storage so finished downloads stay in the list, then the Windows features (tray, notifications).
+Phase 1 is complete. In Phase 2 the queue, speed limiter and the first versions of the desktop app are done: the
+Avalonia app (`src/FileDownloadr.App`) has Current and Completed tabs, Add Download and Settings dialogs,
+pause/resume/remove, overall and per-download speed limits (presets or any value), and the number of downloads at
+once in the status bar. Finished downloads are kept in `history.json` until removed. 250 tests pass
+(`dotnet test`: 192 engine, 58 app) and the build has no warnings. **Next step: try the app on real downloads**
+(`dotnet run --project src/FileDownloadr.App`), then SQLite storage, then the Windows features (tray, notifications).
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
   errors shown in the dialog, crash-interrupted downloads, pause/resume buttons following the selection, remove
-  asking first only for unfinished downloads, opening files, speed limits, settings saved or cancelled, closing
-- The real windows rendered headless with Skia, checking what they show and saving light and dark screenshots
-  to `bin/Debug/net10.0/screenshots`
+  asking first only for unfinished downloads, opening files, finished downloads moving to the Completed tab and
+  staying there after a restart, clearing that list, overall and per-download speed limits (presets, custom values,
+  cancelling), downloads at once, settings saved or cancelled, closing
+- The real windows rendered headless with Skia, checking what they show (both tabs, the drop-down menus and the
+  right-click speed limit menu, dialog buttons the same size with centred text) and saving light and dark
+  screenshots to `bin/<Debug|Release>/net10.0/screenshots`
 
 Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - `FakeFileServer` (`HttpMessageHandler`): ranges, ETag/Last-Modified/If-Range, optional Content-Length,
@@ -23,7 +27,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   pauses, file changed between sessions (ETag, Last-Modified, size, ranges dropped) or during a download
   (If-Range), deleted `.part` file, retries for drops/5xx/429/stalls, Retry-After, giving up after
   `MaxRetries` with `Failed` saved, permanent errors not retried, file naming and never overwriting
-- Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `JsonFileStateStore`, `HttpRequests`,
+- Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `JsonFileStateStore`, `JsonDownloadHistory`, `HttpRequests`,
   `ResourceProbe`, progress maths, option validation
 - Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
 - Connection limits: extra connections step aside on 429 or when out of retries; the last one keeps retrying
@@ -34,7 +38,8 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - Queue (`DownloadManager`): at most N downloads at once in the order added, pause/resume (including resuming
   while still stopping), remove (partial file deleted, finished file kept), failed downloads freeing their slot
   and retrying, raising the limit, closing and carrying on next time, crash recovery (interrupted downloads
-  paused, not resumed), per-download limits kept across restarts, progress events
+  paused, not resumed), per-download limits kept across restarts, progress events, finished downloads kept in
+  the history across restarts until removed or cleared (files kept)
 
 ## Phase 1: Download engine
 - [x] Multi-connection downloads using HTTP range requests
@@ -53,15 +58,17 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 
 ## Phase 2: Queue and desktop app (Avalonia)
 - [x] Avalonia UI app: download list, add-download dialog, progress, pause/resume/remove, settings, light/dark theme
+- [x] Current and Completed tabs; finished downloads stay listed after a restart (`history.json`) until removed or cleared
 - [x] Queue with a maximum number of simultaneous downloads (`DownloadManager`; downloads carry on after closing the app)
 - [x] On startup, show downloads still saved as `Downloading` (the app crashed or was killed) as interrupted, ready to resume
-- [x] Speed limiter (global and per download, changeable while downloading; CLI `--limit`)
+- [x] Speed limiter (global and per download, presets or a custom value, changeable while downloading; CLI `--limit`)
+- [x] Number of downloads at once, from the status bar or Settings (1-10)
 - [x] Default download folder and per-download override
 - [ ] Starting a second copy brings the running window to the front (and passes on any link); for now it just exits
 - [ ] Download list: sortable and resizable columns, selecting several downloads at once
 - [ ] Category rules: sort by file type into subfolders (user-editable; can be switched off)
 - [ ] Name-clash preference: rename / overwrite / ask
-- [ ] SQLite storage for queue and history (finished downloads currently drop off the list when the app restarts)
+- [ ] SQLite storage for queue and history (replacing the JSON state files and `history.json`)
 - [ ] Windows features behind interfaces: tray icon, notifications, start with Windows, shut down when finished
 
 ## Phase 3: Stream downloads

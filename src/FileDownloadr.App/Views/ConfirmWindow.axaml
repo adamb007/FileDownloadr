@@ -4,11 +4,14 @@
         Width="440" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
-    <StackPanel Margin="22,20" Spacing="20">
-        <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button x:Name="ConfirmButton" Classes="accent" Click="OnConfirm" MinWidth="90" />
-            <Button Content="Cancel" Click="OnCancel" IsCancel="True" IsDefault="True" MinWidth="90" />
-        </StackPanel>
-    </StackPanel>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="ConfirmButton" Classes="accent" Click="OnConfirm" />
+                <Button Content="Cancel" Click="OnCancel" IsCancel="True" IsDefault="True" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap" Margin="24,22,24,26" />
+    </DockPanel>
 </Window>

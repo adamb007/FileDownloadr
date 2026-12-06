@@ -7,46 +7,53 @@
         Width="580" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
-    <StackPanel Margin="22,20" Spacing="16">
-        <StackPanel Spacing="6">
-            <TextBlock Text="Link" />
-            <TextBox x:Name="UrlBox" Text="{Binding Url}" PlaceholderText="https://example.com/file.zip"
-                     IsEnabled="{Binding !IsChecking}" />
-        </StackPanel>
-
-        <StackPanel Spacing="6">
-            <TextBlock Text="Save to" />
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseCommand}" Margin="8,0,0,0"
-                        IsEnabled="{Binding !IsChecking}" />
-                <TextBox Text="{Binding Folder}" IsEnabled="{Binding !IsChecking}" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Content="Add" Command="{Binding AddCommand}" IsDefault="True" />
+                    <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsChecking}">
+                    <ProgressBar IsIndeterminate="True" Width="80" VerticalAlignment="Center" />
+                    <TextBlock Text="Checking the link…" VerticalAlignment="Center" />
+                </StackPanel>
             </DockPanel>
-        </StackPanel>
+        </Border>
 
-        <Grid ColumnDefinitions="*,16,Auto">
-            <StackPanel Grid.Column="0" Spacing="6">
-                <TextBlock Text="File name (optional)" />
-                <TextBox Text="{Binding FileName}" PlaceholderText="Taken from the server" IsEnabled="{Binding !IsChecking}" />
+        <StackPanel Margin="24,20,24,22" Spacing="16">
+            <StackPanel Spacing="6">
+                <TextBlock Text="Link" />
+                <TextBox x:Name="UrlBox" Text="{Binding Url}" PlaceholderText="https://example.com/file.zip"
+                         IsEnabled="{Binding !IsChecking}" />
             </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="6">
-                <TextBlock Text="Connections" />
-                <NumericUpDown Value="{Binding Connections}" Minimum="1" Maximum="{Binding MaxConnections}"
-                               Increment="1" FormatString="0" Width="130" IsEnabled="{Binding !IsChecking}" />
+
+            <StackPanel Spacing="6">
+                <TextBlock Text="Save to" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseCommand}" Margin="8,0,0,0"
+                            IsEnabled="{Binding !IsChecking}" />
+                    <TextBox Text="{Binding Folder}" IsEnabled="{Binding !IsChecking}" />
+                </DockPanel>
             </StackPanel>
-        </Grid>
 
-        <CheckBox Content="Start downloading straight away" IsChecked="{Binding StartNow}" IsEnabled="{Binding !IsChecking}" />
+            <Grid ColumnDefinitions="*,16,Auto">
+                <StackPanel Grid.Column="0" Spacing="6">
+                    <TextBlock Text="File name (optional)" />
+                    <TextBox Text="{Binding FileName}" PlaceholderText="Taken from the server" IsEnabled="{Binding !IsChecking}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="6">
+                    <TextBlock Text="Connections" />
+                    <NumericUpDown Value="{Binding Connections}" Minimum="1" Maximum="{Binding MaxConnections}"
+                                   Increment="1" FormatString="0" Width="130" IsEnabled="{Binding !IsChecking}" />
+                </StackPanel>
+            </Grid>
 
-        <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsChecking}">
-            <ProgressBar IsIndeterminate="True" Width="90" VerticalAlignment="Center" />
-            <TextBlock Text="Checking the link…" VerticalAlignment="Center" />
+            <CheckBox Content="Start now" IsChecked="{Binding StartNow}" IsEnabled="{Binding !IsChecking}"
+                      ToolTip.Tip="Untick to add it paused, and start it later" />
+
+            <TextBlock Text="{Binding Error}" Classes="error" TextWrapping="Wrap"
+                       IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
-        <TextBlock Text="{Binding Error}" Classes="error" TextWrapping="Wrap"
-                   IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="accent" Content="Add" Command="{Binding AddCommand}" IsDefault="True" MinWidth="90" />
-            <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" MinWidth="90" />
-        </StackPanel>
-    </StackPanel>
+    </DockPanel>
 </Window>

@@ -164,6 +164,66 @@ public class DownloadManagerTests
     }
 
     [Fact]
+    public async Task FinishedDownloads_StayInTheListAfterARestart_UntilRemoved()
+    {
+        var content = TestData.RandomBytes(10_000);
+        using var h = new EngineHarness(content);
+        Guid aId, bId;
+        string aFile;
+        var before = DateTimeOffset.UtcNow;
+        await using (var manager = await DownloadManager.LoadAsync(h.Engine, h.OpenHistory()))
+        {
+            aId = (await manager.AddAsync(h.Request("a.bin"))).Id;
+            bId = (await manager.AddAsync(h.Request("b.bin"))).Id;
+            manager.Start();
+            await WaitForAllAsync(manager, DownloadStatus.Completed);
+            aFile = manager.Find(aId)!.FinalPath!;
+            Assert.InRange(manager.Find(aId)!.CompletedAt!.Value, before, DateTimeOffset.UtcNow);
+        }
+
+        await using var restarted = await DownloadManager.LoadAsync(h.CreateEngine(), h.OpenHistory());
+        restarted.Start();
+        var a = restarted.Find(aId)!;
+        Assert.Equal(DownloadStatus.Completed, a.Status);
+        Assert.Equal(aFile, a.FinalPath);
+        Assert.Equal(content.Length, a.TotalBytes);
+        Assert.Equal(content.Length, a.DownloadedBytes);
+        Assert.Equal(EngineHarness.BaseUrl + "a.bin", a.Url.ToString());
+        Assert.NotNull(a.CompletedAt);
+        Assert.Equal(DownloadStatus.Completed, restarted.Find(bId)!.Status);
+        await Task.Delay(50);
+        Assert.Equal(2, h.Server.DownloadRequests.Count); // Nothing was downloaded again.
+
+        await restarted.RemoveAsync(aId);
+
+        Assert.True(File.Exists(aFile));
+        await using var again = await DownloadManager.LoadAsync(h.CreateEngine(), h.OpenHistory());
+        Assert.Equal(bId, Assert.Single(again.Downloads).Id);
+    }
+
+    [Fact]
+    public async Task ClearingFinishedDownloads_LeavesTheRestAndKeepsTheFiles()
+    {
+        using var h = new EngineHarness(TestData.RandomBytes(10_000));
+        await using var manager = await DownloadManager.LoadAsync(h.Engine, h.OpenHistory());
+        var watcher = new QueueWatcher(manager);
+        var a = await manager.AddAsync(h.Request("a.bin"));
+        var b = await manager.AddAsync(h.Request("b.bin"));
+        var paused = await manager.AddAsync(h.Request("c.bin"), start: false);
+        manager.Start();
+        await WaitForAsync(manager, a.Id, DownloadStatus.Completed);
+        await WaitForAsync(manager, b.Id, DownloadStatus.Completed);
+        var files = manager.Downloads.Where(d => d.FinalPath is not null).Select(d => d.FinalPath!).ToList();
+
+        await manager.ClearCompletedAsync();
+
+        Assert.Equal(paused.Id, Assert.Single(manager.Downloads).Id);
+        Assert.Equal(new[] { a.Id, b.Id }.Order(), watcher.Removed.Order());
+        Assert.All(files, f => Assert.True(File.Exists(f)));
+        Assert.Empty(await h.OpenHistory().LoadAsync());
+    }
+
+    [Fact]
     public async Task ClosingTheManager_SavesRunningAndWaitingDownloads_AndTheyCarryOnNextTime()
     {
         var content = TestData.RandomBytes(500_000);

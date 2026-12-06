@@ -5,24 +5,49 @@
     <!-- "Default" follows the system's light or dark mode. -->
 
     <Application.Resources>
-        <!-- Icons on a 24x24 grid. -->
-        <StreamGeometry x:Key="AddIcon">M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z</StreamGeometry>
-        <StreamGeometry x:Key="ResumeIcon">M7 4.5v15l12-7.5z</StreamGeometry>
-        <StreamGeometry x:Key="PauseIcon">M6 4h4v16H6zM14 4h4v16h-4z</StreamGeometry>
-        <StreamGeometry x:Key="RemoveIcon">M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6z</StreamGeometry>
-        <StreamGeometry x:Key="ResumeAllIcon">M3 5v14l9-7zM12 5v14l9-7z</StreamGeometry>
-        <StreamGeometry x:Key="PauseAllIcon">M4 4h3v16H4zM10 4h3v16h-3zM16 4h3v16h-3z</StreamGeometry>
-        <StreamGeometry x:Key="SettingsIcon">M3 6h18v2H3zM3 16h18v2H3zM7 3h3v8H7zM14 13h3v8h-3z</StreamGeometry>
-        <StreamGeometry x:Key="DownloadIcon">M11 3h2v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6zM4 19h16v2H4z</StreamGeometry>
+        <ResourceDictionary>
+            <!-- Icons on a 24x24 grid. -->
+            <StreamGeometry x:Key="AddIcon">M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z</StreamGeometry>
+            <StreamGeometry x:Key="ResumeIcon">M7 4.5v15l12-7.5z</StreamGeometry>
+            <StreamGeometry x:Key="PauseIcon">M6 4h4v16H6zM14 4h4v16h-4z</StreamGeometry>
+            <StreamGeometry x:Key="RemoveIcon">M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6z</StreamGeometry>
+            <StreamGeometry x:Key="ResumeAllIcon">M3 5v14l9-7zM12 5v14l9-7z</StreamGeometry>
+            <StreamGeometry x:Key="PauseAllIcon">M4 4h3v16H4zM10 4h3v16h-3zM16 4h3v16h-3z</StreamGeometry>
+            <StreamGeometry x:Key="SettingsIcon">M3 6h18v2H3zM3 16h18v2H3zM7 3h3v8H7zM14 13h3v8h-3z</StreamGeometry>
+            <StreamGeometry x:Key="DownloadIcon">M11 3h2v10.2l3.6-3.6 1.4 1.4-6 6-6-6 1.4-1.4 3.6 3.6zM4 19h16v2H4z</StreamGeometry>
+            <StreamGeometry x:Key="DoneIcon">M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.4 14.2-4.3-4.3 1.4-1.4 2.9 2.9 6-6 1.4 1.4z</StreamGeometry>
+            <StreamGeometry x:Key="CheckIcon">M9.5 16.6 4.9 12l-1.4 1.4 6 6L21 7.9l-1.4-1.4z</StreamGeometry>
+            <StreamGeometry x:Key="SpeedIcon">M12 4a10 10 0 0 0-8.7 15l1.7-1A8 8 0 1 1 19 18l1.7 1A10 10 0 0 0 12 4zm4.2 4.4-5.6 4.3a2 2 0 1 0 2.8 2.8z</StreamGeometry>
+            <StreamGeometry x:Key="OpenIcon">M14 3v2h3.6l-9.8 9.8 1.4 1.4L19 6.4V10h2V3zM5 5v14h14v-7h-2v5H7V7h5V5z</StreamGeometry>
+            <StreamGeometry x:Key="FolderIcon">M3 5h7l2 2h9v12H3zm2 2v10h14V9h-7.8l-2-2z</StreamGeometry>
+            <StreamGeometry x:Key="ClearIcon">M9 3h6v2h5v2H4V5h5zM6 9h12l-1 12H7zm2.2 2 .7 8h6.2l.7-8z</StreamGeometry>
 
-        <SolidColorBrush x:Key="SuccessBrush" Color="#2E9E44" />
-        <SolidColorBrush x:Key="ErrorBrush" Color="#D13438" />
-        <SolidColorBrush x:Key="InactiveBrush" Color="#8A8A8A" />
-        <SolidColorBrush x:Key="DividerBrush" Color="#28808080" />
+            <SolidColorBrush x:Key="SuccessBrush" Color="#2E9E44" />
+            <SolidColorBrush x:Key="ErrorBrush" Color="#D13438" />
+            <SolidColorBrush x:Key="InactiveBrush" Color="#8A8A8A" />
+            <SolidColorBrush x:Key="DividerBrush" Color="#28808080" />
+
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <!-- The band along the bottom of a dialog that holds its buttons, as in Windows 11. -->
+                    <SolidColorBrush x:Key="DialogFooterBrush" Color="#F3F3F3" />
+                    <SolidColorBrush x:Key="CountBadgeBrush" Color="#14000000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="DialogFooterBrush" Color="#33000000" />
+                    <SolidColorBrush x:Key="CountBadgeBrush" Color="#22FFFFFF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 
     <Application.Styles>
         <Fluent2Theme />
+
+        <!-- Fluent 2 starts button text at the left, which looks wrong on fixed-width dialog buttons. -->
+        <Style Selector="Button">
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
 
         <Style Selector="Button.tool">
             <Setter Property="Background" Value="Transparent" />
@@ -32,12 +57,32 @@
         <Style Selector="Button.tool:disabled /template/ ContentPresenter">
             <Setter Property="Background" Value="Transparent" />
         </Style>
-        <Style Selector="Button PathIcon">
+        <Style Selector="DropDownButton.tool">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="10,6" />
+        </Style>
+        <Style Selector="DropDownButton.tool:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button PathIcon, DropDownButton PathIcon">
             <Setter Property="Width" Value="14" />
             <Setter Property="Height" Value="14" />
         </Style>
-        <Style Selector="Button:disabled PathIcon">
+        <Style Selector="Button:disabled PathIcon, DropDownButton:disabled PathIcon">
             <Setter Property="Opacity" Value="0.4" />
+        </Style>
+
+        <!-- Dialogs: content above, then a footer band with the buttons at the right, all the same width. -->
+        <Style Selector="Border.dialogFooter">
+            <Setter Property="Background" Value="{DynamicResource DialogFooterBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="24,18" />
+        </Style>
+        <Style Selector="Border.dialogFooter Button">
+            <Setter Property="MinWidth" Value="110" />
+            <Setter Property="Padding" Value="16,7" />
         </Style>
 
         <Style Selector="ProgressBar.done">

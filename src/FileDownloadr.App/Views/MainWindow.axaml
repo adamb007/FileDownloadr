@@ -4,7 +4,7 @@
         x:Class="FileDownloadr.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="FileDownloadr"
-        Width="1040" Height="600" MinWidth="720" MinHeight="360"
+        Width="1080" Height="620" MinWidth="760" MinHeight="380"
         WindowStartupLocation="CenterScreen">
 
     <Window.KeyBindings>
@@ -14,15 +14,51 @@
         <KeyBinding Gesture="Enter" Command="{Binding OpenSelectedCommand}" />
     </Window.KeyBindings>
 
+    <Window.Resources>
+        <!-- Drop-down menus of choices (speed limits, downloads at once): a tick beside the current one. -->
+        <DataTemplate x:Key="ChoiceTemplate" x:DataType="vm:MenuChoice">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Panel Width="14" Height="14">
+                    <PathIcon Data="{StaticResource CheckIcon}" Width="14" Height="14" IsVisible="{Binding IsSelected}" />
+                </Panel>
+                <TextBlock Text="{Binding Label}" />
+            </StackPanel>
+        </DataTemplate>
+        <ControlTheme x:Key="ChoiceMenuItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}"
+                      x:DataType="vm:MenuChoice">
+            <Setter Property="Command" Value="{Binding Command}" />
+        </ControlTheme>
+    </Window.Resources>
+
     <Window.Styles>
-        <Style Selector="ListBox#DownloadList > ListBoxItem">
+        <Style Selector="ListBox.downloads > ListBoxItem">
             <Setter Property="Padding" Value="14,8" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="TabControl#Tabs">
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="TabControl#Tabs > TabItem">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="MinHeight" Value="40" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="Border.badge">
+            <Setter Property="Background" Value="{DynamicResource CountBadgeBrush}" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="7,1" />
+            <Setter Property="MinWidth" Value="20" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.badge > TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
         </Style>
     </Window.Styles>
 
     <DockPanel>
-        <!-- Toolbar -->
+        <!-- Toolbar: what it offers depends on the tab. -->
         <Border DockPanel.Dock="Top" Padding="10,8" BorderThickness="0,0,0,1" BorderBrush="{StaticResource DividerBrush}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Classes="tool" Command="{Binding SettingsCommand}" ToolTip.Tip="Settings">
@@ -39,48 +75,118 @@
                             <TextBlock Text="Add download" />
                         </StackPanel>
                     </Button>
-                    <Button Classes="tool" Command="{Binding ResumeSelectedCommand}" ToolTip.Tip="Resume the selected download">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource ResumeIcon}" />
-                            <TextBlock Text="Resume" />
-                        </StackPanel>
-                    </Button>
-                    <Button Classes="tool" Command="{Binding PauseSelectedCommand}" ToolTip.Tip="Pause the selected download">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource PauseIcon}" />
-                            <TextBlock Text="Pause" />
-                        </StackPanel>
-                    </Button>
-                    <Button Classes="tool" Command="{Binding RemoveSelectedCommand}" ToolTip.Tip="Remove the selected download (Delete)">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource RemoveIcon}" />
-                            <TextBlock Text="Remove" />
-                        </StackPanel>
-                    </Button>
-                    <Border Width="1" Margin="8,4" Background="{StaticResource DividerBrush}" />
-                    <Button Classes="tool" Command="{Binding ResumeAllCommand}" ToolTip.Tip="Resume every paused or failed download">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource ResumeAllIcon}" />
-                            <TextBlock Text="Resume all" />
-                        </StackPanel>
-                    </Button>
-                    <Button Classes="tool" Command="{Binding PauseAllCommand}" ToolTip.Tip="Pause every download">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource PauseAllIcon}" />
-                            <TextBlock Text="Pause all" />
-                        </StackPanel>
-                    </Button>
+
+                    <!-- Current downloads -->
+                    <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding !IsCompletedTab}">
+                        <Button Classes="tool" Command="{Binding ResumeSelectedCommand}" ToolTip.Tip="Resume the selected download">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource ResumeIcon}" />
+                                <TextBlock Text="Resume" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="tool" Command="{Binding PauseSelectedCommand}" ToolTip.Tip="Pause the selected download">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource PauseIcon}" />
+                                <TextBlock Text="Pause" />
+                            </StackPanel>
+                        </Button>
+                        <DropDownButton x:Name="SelectedSpeedLimitButton" Classes="tool" IsEnabled="{Binding CanLimitSelected}"
+                                        ToolTip.Tip="Limit the speed of the selected download">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource SpeedIcon}" />
+                                <TextBlock Text="Speed limit" />
+                            </StackPanel>
+                            <DropDownButton.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft"
+                                            ItemsSource="{Binding SelectedDownload.SpeedLimitChoices}"
+                                            ItemTemplate="{StaticResource ChoiceTemplate}"
+                                            ItemContainerTheme="{StaticResource ChoiceMenuItem}" />
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
+                        <Button Classes="tool" Command="{Binding RemoveSelectedCommand}" ToolTip.Tip="Remove the selected download (Delete)">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource RemoveIcon}" />
+                                <TextBlock Text="Remove" />
+                            </StackPanel>
+                        </Button>
+                        <Border Width="1" Margin="8,4" Background="{StaticResource DividerBrush}" />
+                        <Button Classes="tool" Command="{Binding ResumeAllCommand}" ToolTip.Tip="Resume every paused or failed download">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource ResumeAllIcon}" />
+                                <TextBlock Text="Resume all" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="tool" Command="{Binding PauseAllCommand}" ToolTip.Tip="Pause every download">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource PauseAllIcon}" />
+                                <TextBlock Text="Pause all" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Completed downloads -->
+                    <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding IsCompletedTab}">
+                        <Button Classes="tool" Command="{Binding OpenSelectedCommand}" ToolTip.Tip="Open the selected file (Enter)">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource OpenIcon}" />
+                                <TextBlock Text="Open" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="tool" Command="{Binding OpenSelectedFolderCommand}" ToolTip.Tip="Show the selected file's folder">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource FolderIcon}" />
+                                <TextBlock Text="Open folder" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="tool" Command="{Binding RemoveSelectedCommand}"
+                                ToolTip.Tip="Remove the selected download from the list; the file is kept (Delete)">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource RemoveIcon}" />
+                                <TextBlock Text="Remove from list" />
+                            </StackPanel>
+                        </Button>
+                        <Border Width="1" Margin="8,4" Background="{StaticResource DividerBrush}" />
+                        <Button Classes="tool" Command="{Binding ClearCompletedCommand}"
+                                ToolTip.Tip="Remove every finished download from the list; the files are kept">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource ClearIcon}" />
+                                <TextBlock Text="Clear list" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
             </DockPanel>
         </Border>
 
         <!-- Status bar -->
-        <Border DockPanel.Dock="Bottom" Padding="14,6" BorderThickness="0,1,0,0" BorderBrush="{StaticResource DividerBrush}">
+        <Border DockPanel.Dock="Bottom" Padding="14,4" BorderThickness="0,1,0,0" BorderBrush="{StaticResource DividerBrush}">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10">
-                    <TextBlock Text="Speed limit" VerticalAlignment="Center" Opacity="0.75" />
-                    <ComboBox ItemsSource="{Binding SpeedLimitOptions}" SelectedItem="{Binding SelectedSpeedLimit}"
-                              MinWidth="130" ToolTip.Tip="The most all downloads together may use" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+                    <DropDownButton x:Name="ConcurrencyButton" Classes="tool" ToolTip.Tip="How many downloads run at the same time; others wait in the queue">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="Downloads:" Opacity="0.75" />
+                            <TextBlock Text="{Binding ConcurrencyText}" FontWeight="SemiBold" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="TopEdgeAlignedRight"
+                                        ItemsSource="{Binding ConcurrencyChoices}"
+                                        ItemTemplate="{StaticResource ChoiceTemplate}"
+                                        ItemContainerTheme="{StaticResource ChoiceMenuItem}" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <Border Width="1" Margin="4,6" Background="{StaticResource DividerBrush}" />
+                    <DropDownButton x:Name="OverallSpeedLimitButton" Classes="tool" ToolTip.Tip="The most all downloads together may use">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="Speed limit:" Opacity="0.75" />
+                            <TextBlock Text="{Binding OverallSpeedLimitText}" FontWeight="SemiBold" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="TopEdgeAlignedRight"
+                                        ItemsSource="{Binding OverallSpeedLimitChoices}"
+                                        ItemTemplate="{StaticResource ChoiceTemplate}"
+                                        ItemContainerTheme="{StaticResource ChoiceMenuItem}" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SummaryText}" />
@@ -98,70 +204,140 @@
             </DockPanel>
         </Border>
 
-        <!-- Download list -->
-        <Grid RowDefinitions="Auto,*">
-            <!-- The header and every row have the same columns. -->
-            <Grid Grid.Row="0" ColumnDefinitions="*,170,170,120,90,100" Margin="14,10,14,4">
-                <TextBlock Grid.Column="0" Classes="secondary" Text="Name" />
-                <TextBlock Grid.Column="1" Classes="secondary" Text="Size" />
-                <TextBlock Grid.Column="2" Classes="secondary" Text="Progress" />
-                <TextBlock Grid.Column="3" Classes="secondary" Text="Speed" Margin="16,0,0,0" />
-                <TextBlock Grid.Column="4" Classes="secondary" Text="Time left" />
-                <TextBlock Grid.Column="5" Classes="secondary" Text="Status" />
-            </Grid>
+        <TabControl x:Name="Tabs" SelectedIndex="{Binding SelectedTab}" Margin="6,2,6,0">
+            <!-- Current downloads -->
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="Current downloads" VerticalAlignment="Center" />
+                        <Border Classes="badge" IsVisible="{Binding CurrentCountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding CurrentCountText}" />
+                        </Border>
+                    </StackPanel>
+                </TabItem.Header>
 
-            <ListBox Grid.Row="1" x:Name="DownloadList" Background="Transparent"
-                     ItemsSource="{Binding Downloads}" SelectedItem="{Binding SelectedDownload}">
-                <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:DownloadViewModel">
-                        <Grid ColumnDefinitions="*,170,170,120,90,100" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
-                            <Grid.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="Open" Command="{Binding OpenFileCommand}" FontWeight="SemiBold" />
-                                    <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}" />
-                                    <Separator />
-                                    <MenuItem Header="Resume" Command="{Binding ResumeCommand}" />
-                                    <MenuItem Header="Pause" Command="{Binding PauseCommand}" />
-                                    <MenuItem Header="Speed limit…" Command="{Binding ChangeSpeedLimitCommand}" />
-                                    <Separator />
-                                    <MenuItem Header="Copy link" Command="{Binding CopyLinkCommand}" />
-                                    <MenuItem Header="Remove" Command="{Binding RemoveCommand}" />
-                                </ContextMenu>
-                            </Grid.ContextMenu>
+                <Grid RowDefinitions="Auto,*">
+                    <!-- The header and every row have the same columns. -->
+                    <Grid Grid.Row="0" ColumnDefinitions="*,170,170,120,90,100" Margin="22,10,22,4">
+                        <TextBlock Grid.Column="0" Classes="secondary" Text="Name" />
+                        <TextBlock Grid.Column="1" Classes="secondary" Text="Size" />
+                        <TextBlock Grid.Column="2" Classes="secondary" Text="Progress" />
+                        <TextBlock Grid.Column="3" Classes="secondary" Text="Speed" Margin="16,0,0,0" />
+                        <TextBlock Grid.Column="4" Classes="secondary" Text="Time left" />
+                        <TextBlock Grid.Column="5" Classes="secondary" Text="Status" />
+                    </Grid>
 
-                            <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding Detail}" Classes="secondary" Classes.error="{Binding IsFailed}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center">
-                                <ProgressBar Value="{Binding Progress}" Maximum="100" MinWidth="0"
-                                             IsIndeterminate="{Binding IsIndeterminate}"
-                                             Classes.done="{Binding IsCompleted}"
-                                             Classes.failed="{Binding IsFailed}"
-                                             Classes.inactive="{Binding IsInactive}" />
-                                <TextBlock Text="{Binding PercentText}" Classes="secondary" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="3" Spacing="2" Margin="16,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding SpeedText}" />
-                                <TextBlock Text="{Binding LimitText}" Classes="secondary"
-                                           IsVisible="{Binding LimitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="4" Text="{Binding TimeLeftText}" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="5" Text="{Binding StatusText}" VerticalAlignment="Center"
-                                       Classes.success="{Binding IsCompleted}" Classes.error="{Binding IsFailed}" />
-                        </Grid>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+                    <ListBox Grid.Row="1" x:Name="CurrentList" Classes="downloads" Background="Transparent" Margin="8,0"
+                             ItemsSource="{Binding CurrentDownloads}" SelectedItem="{Binding SelectedCurrent}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DownloadViewModel">
+                                <Grid ColumnDefinitions="*,170,170,120,90,100" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                                    <Grid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Resume" Command="{Binding ResumeCommand}" />
+                                            <MenuItem Header="Pause" Command="{Binding PauseCommand}" />
+                                            <MenuItem Header="Speed limit" ItemsSource="{Binding SpeedLimitChoices}"
+                                                      ItemTemplate="{StaticResource ChoiceTemplate}"
+                                                      ItemContainerTheme="{StaticResource ChoiceMenuItem}" />
+                                            <Separator />
+                                            <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}" />
+                                            <MenuItem Header="Copy link" Command="{Binding CopyLinkCommand}" />
+                                            <Separator />
+                                            <MenuItem Header="Remove" Command="{Binding RemoveCommand}" />
+                                        </ContextMenu>
+                                    </Grid.ContextMenu>
 
-            <StackPanel Grid.Row="1" IsVisible="{Binding IsEmpty}" Spacing="10"
-                        HorizontalAlignment="Center" VerticalAlignment="Center">
-                <PathIcon Data="{StaticResource DownloadIcon}" Width="44" Height="44" Opacity="0.35" />
-                <TextBlock Text="No downloads yet" FontSize="18" HorizontalAlignment="Center" />
-                <TextBlock Text="Copy a link, then click Add download or press Ctrl+V." Opacity="0.7" />
-            </StackPanel>
-        </Grid>
+                                    <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Detail}" Classes="secondary" Classes.error="{Binding IsFailed}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center">
+                                        <ProgressBar Value="{Binding Progress}" Maximum="100" MinWidth="0"
+                                                     IsIndeterminate="{Binding IsIndeterminate}"
+                                                     Classes.failed="{Binding IsFailed}"
+                                                     Classes.inactive="{Binding IsInactive}" />
+                                        <TextBlock Text="{Binding PercentText}" Classes="secondary" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" Spacing="2" Margin="16,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SpeedText}" />
+                                        <TextBlock Text="{Binding LimitText}" Classes="secondary"
+                                                   IsVisible="{Binding LimitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="4" Text="{Binding TimeLeftText}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="5" Text="{Binding StatusText}" VerticalAlignment="Center"
+                                               Classes.error="{Binding IsFailed}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <StackPanel Grid.Row="1" IsVisible="{Binding IsCurrentEmpty}" Spacing="10"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource DownloadIcon}" Width="44" Height="44" Opacity="0.35" />
+                        <TextBlock Text="{Binding CurrentEmptyTitle}" FontSize="18" HorizontalAlignment="Center" />
+                        <TextBlock Text="Copy a link, then click Add download or press Ctrl+V." Opacity="0.7" />
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- Completed downloads -->
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="Completed downloads" VerticalAlignment="Center" />
+                        <Border Classes="badge" IsVisible="{Binding CompletedCountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding CompletedCountText}" />
+                        </Border>
+                    </StackPanel>
+                </TabItem.Header>
+
+                <Grid RowDefinitions="Auto,*">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,140,200" Margin="22,10,22,4">
+                        <TextBlock Grid.Column="0" Classes="secondary" Text="Name" />
+                        <TextBlock Grid.Column="1" Classes="secondary" Text="Size" />
+                        <TextBlock Grid.Column="2" Classes="secondary" Text="Finished" />
+                    </Grid>
+
+                    <ListBox Grid.Row="1" x:Name="CompletedList" Classes="downloads" Background="Transparent" Margin="8,0"
+                             ItemsSource="{Binding CompletedDownloads}" SelectedItem="{Binding SelectedCompleted}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DownloadViewModel">
+                                <Grid ColumnDefinitions="*,140,200" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                                    <Grid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Open" Command="{Binding OpenFileCommand}" FontWeight="SemiBold" />
+                                            <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}" />
+                                            <Separator />
+                                            <MenuItem Header="Copy link" Command="{Binding CopyLinkCommand}" />
+                                            <MenuItem Header="Remove from list" Command="{Binding RemoveCommand}" />
+                                        </ContextMenu>
+                                    </Grid.ContextMenu>
+
+                                    <DockPanel Grid.Column="0" Margin="0,0,16,0">
+                                        <PathIcon DockPanel.Dock="Left" Data="{StaticResource DoneIcon}" Width="18" Height="18"
+                                                  Foreground="{StaticResource SuccessBrush}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Detail}" Classes="secondary" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding FinishedText}" VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <StackPanel Grid.Row="1" IsVisible="{Binding IsCompletedEmpty}" Spacing="10"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource DoneIcon}" Width="44" Height="44" Opacity="0.35" />
+                        <TextBlock Text="No finished downloads" FontSize="18" HorizontalAlignment="Center" />
+                        <TextBlock Text="Downloads appear here when they finish." Opacity="0.7" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+        </TabControl>
     </DockPanel>
 </Window>

@@ -1,4 +1,5 @@
 using FileDownloadr.Core.Downloads;
+using FileDownloadr.Core.Storage;
 
 namespace FileDownloadr.Core.Queue;
 
@@ -22,6 +23,7 @@ public sealed class DownloadManager : IAsyncDisposable
     public const int DefaultMaxConcurrentDownloads = 3;
 
     private readonly DownloadEngine _engine;
+    private readonly IDownloadHistory? _history;
 
     // Guards _entries, every entry's fields, _maxConcurrent, _started and _closing. Never held while calling
     // into the engine, a limiter, a cancellation token or an event handler, since those may run other code inline.
@@ -35,9 +37,10 @@ public sealed class DownloadManager : IAsyncDisposable
     private bool _started;
     private bool _closing;
 
-    private DownloadManager(DownloadEngine engine)
+    private DownloadManager(DownloadEngine engine, IDownloadHistory? history)
     {
         _engine = engine;
+        _history = history;
     }
 
     /// <summary>A download was added. Not raised for downloads loaded on start-up; read <see cref="Downloads"/>.</summary>
@@ -87,10 +90,23 @@ public sealed class DownloadManager : IAsyncDisposable
     /// Loads the saved downloads. Nothing starts until <see cref="Start"/> is called, so the caller can
     /// read <see cref="Downloads"/> and subscribe to the events first.
     /// </summary>
-    public static async Task<DownloadManager> LoadAsync(DownloadEngine engine, CancellationToken cancellationToken = default)
+    /// <param name="history">
+    /// Where finished downloads are kept, so they stay in the list after a restart until removed.
+    /// Without one, they drop off the list when the manager is next loaded.
+    /// </param>
+    public static async Task<DownloadManager> LoadAsync(
+        DownloadEngine engine,
+        IDownloadHistory? history = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        var manager = new DownloadManager(engine);
+        var manager = new DownloadManager(engine, history);
+
+        if (history is not null)
+        {
+            foreach (var done in await history.LoadAsync(cancellationToken).ConfigureAwait(false))
+                manager._entries.Add(Entry.ForCompleted(done));
+        }
 
         foreach (var state in await engine.Store.LoadAllAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -102,7 +118,8 @@ public sealed class DownloadManager : IAsyncDisposable
                 await engine.Store.SaveAsync(state, cancellationToken).ConfigureAwait(false);
             }
 
-            manager._entries.Add(new Entry(state) { WasInterrupted = interrupted });
+            if (manager.Get(state.Id) is null)
+                manager._entries.Add(new Entry(state) { WasInterrupted = interrupted });
         }
 
         return manager;
@@ -261,29 +278,74 @@ public sealed class DownloadManager : IAsyncDisposable
         lock (_lock)
             completed = entry.Status == DownloadStatus.Completed; // It may have finished while stopping.
 
-        if (!completed)
+        try
         {
-            try
+            if (completed)
+            {
+                if (_history is not null)
+                    await _history.RemoveAsync([id]).ConfigureAwait(false);
+            }
+            else
             {
                 await _engine.RemoveAsync(entry.State).ConfigureAwait(false);
             }
-            catch
-            {
-                lock (_lock)
-                    entry.Removing = false;
-                Publish(entry);
-                throw;
-            }
         }
-
-        lock (_eventLock)
+        catch
         {
             lock (_lock)
-                _entries.Remove(entry);
-            DownloadRemoved?.Invoke(this, id);
+                entry.Removing = false;
+            Publish(entry);
+            throw;
         }
 
+        RemoveFromList([entry]);
         Pump();
+    }
+
+    /// <summary>Removes every finished download from the list. The files are kept.</summary>
+    public async Task ClearCompletedAsync()
+    {
+        List<Entry> done;
+        lock (_lock)
+        {
+            done = [.. _entries.Where(e => e.Status == DownloadStatus.Completed && !e.Removing)];
+            foreach (var entry in done)
+                entry.Removing = true;
+        }
+
+        if (done.Count == 0)
+            return;
+
+        try
+        {
+            if (_history is not null)
+                await _history.RemoveAsync([.. done.Select(e => e.State.Id)]).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                foreach (var entry in done)
+                    entry.Removing = false;
+            }
+
+            throw;
+        }
+
+        RemoveFromList(done);
+    }
+
+    private void RemoveFromList(IReadOnlyList<Entry> entries)
+    {
+        foreach (var entry in entries)
+        {
+            lock (_eventLock)
+            {
+                lock (_lock)
+                    _entries.Remove(entry);
+                DownloadRemoved?.Invoke(this, entry.State.Id);
+            }
+        }
     }
 
     /// <summary>Sets a speed limit for one download, in bytes per second; 0 means unlimited. Kept across restarts.</summary>
@@ -378,6 +440,7 @@ public sealed class DownloadManager : IAsyncDisposable
         }
 
         DownloadState? toSave = null;
+        CompletedDownload? finished = null;
         lock (_lock)
         {
             entry.Run = null;
@@ -398,16 +461,25 @@ public sealed class DownloadManager : IAsyncDisposable
             // The engine saved it as paused; save what it should be instead (queued, if it was resumed while stopping).
             if (!entry.Removing && entry.Status != result.Status && entry.Status is DownloadStatus.Queued)
                 toSave = SnapshotStateForSaving(entry);
+
+            if (entry.Status == DownloadStatus.Completed)
+            {
+                entry.CompletedAt = DateTimeOffset.UtcNow;
+                if (_history is not null)
+                    finished = ToCompletedDownload(entry);
+            }
         }
 
         try
         {
             if (toSave is not null)
                 await _engine.Store.SaveAsync(toSave).ConfigureAwait(false);
+            if (finished is not null)
+                await _history!.AddAsync(finished).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Only the status is lost: it'll show as paused next time.
+            // Only the status is lost (it'll show as paused next time), or a finished download drops off the list.
         }
         finally
         {
@@ -486,11 +558,44 @@ public sealed class DownloadManager : IAsyncDisposable
         Error = entry.Error,
         FinalPath = entry.FinalPath,
         CreatedAt = entry.State.CreatedAt,
+        CompletedAt = entry.CompletedAt,
+    };
+
+    private static CompletedDownload ToCompletedDownload(Entry entry) => new()
+    {
+        Id = entry.State.Id,
+        Url = entry.State.Url,
+        FileName = entry.State.FileName,
+        DestinationDirectory = entry.State.DestinationDirectory,
+        FinalPath = entry.FinalPath ?? Path.Combine(entry.State.DestinationDirectory, entry.State.FileName),
+        Size = entry.TotalBytes ?? entry.DownloadedBytes,
+        CreatedAt = entry.State.CreatedAt,
+        CompletedAt = entry.CompletedAt ?? DateTimeOffset.UtcNow,
     };
 
     /// <summary>One download and what the manager knows about it. Fields are guarded by the manager's lock.</summary>
     private sealed class Entry(DownloadState state)
     {
+        /// <summary>A finished download from the history. Its state only has what the list shows.</summary>
+        public static Entry ForCompleted(CompletedDownload done) => new(new DownloadState
+        {
+            Id = done.Id,
+            Url = done.Url,
+            FileName = done.FileName,
+            DestinationDirectory = done.DestinationDirectory,
+            TempFilePath = "",
+            TotalLength = done.Size,
+            Status = DownloadStatus.Completed,
+            FinalPath = done.FinalPath,
+            CreatedAt = done.CreatedAt,
+        })
+        {
+            DownloadedBytes = done.Size,
+            CompletedAt = done.CompletedAt,
+        };
+
+        public DateTimeOffset? CompletedAt { get; set; }
+
         public DownloadState State { get; } = state;
 
         public SpeedLimiter Limiter { get; } = new(state.SpeedLimit);

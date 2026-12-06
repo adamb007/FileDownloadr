@@ -30,7 +30,7 @@ public sealed record AppSettings
 
 public static class SettingsLimits
 {
-    public const int MaxConcurrentDownloads = 20;
+    public const int MaxConcurrentDownloads = 10;
 }
 
 /// <summary>Reads and writes <see cref="AppSettings"/> as a JSON file.</summary>

@@ -18,8 +18,8 @@ internal sealed class WindowDialogs(Window owner) : IDialogs
     public Task<bool> ConfirmAsync(string title, string message, string confirmText) =>
         new ConfirmWindow(title, message, confirmText).ShowDialog<bool>(owner);
 
-    public Task<SpeedLimitOption?> PickSpeedLimitAsync(string fileName, SpeedLimitOption current) =>
-        new SpeedLimitWindow(fileName, current).ShowDialog<SpeedLimitOption?>(owner);
+    public Task<bool> ShowCustomSpeedLimitAsync(CustomSpeedLimitViewModel viewModel) =>
+        new CustomSpeedLimitWindow { DataContext = viewModel }.ShowDialog<bool>(owner);
 
     public async Task<string?> PickFolderAsync(string title, string? startFolder)
     {

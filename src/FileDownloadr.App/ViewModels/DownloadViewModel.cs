@@ -10,6 +10,8 @@ namespace FileDownloadr.App.ViewModels;
 /// <summary>One row of the download list. Everything shown is worked out from the latest <see cref="DownloadItem"/>.</summary>
 public sealed class DownloadViewModel : ObservableObject
 {
+    private readonly SpeedLimitMenu _speedLimit;
+
     public DownloadViewModel(DownloadItem item, MainWindowViewModel owner)
     {
         Id = item.Id;
@@ -20,7 +22,10 @@ public sealed class DownloadViewModel : ObservableObject
         OpenFileCommand = new AsyncRelayCommand(() => owner.OpenFileAsync(this), () => IsCompleted);
         OpenFolderCommand = new AsyncRelayCommand(() => owner.OpenFolderAsync(this));
         CopyLinkCommand = new AsyncRelayCommand(() => owner.CopyLinkAsync(this));
-        ChangeSpeedLimitCommand = new AsyncRelayCommand(() => owner.ChangeSpeedLimitAsync(this), () => !IsCompleted);
+        _speedLimit = new SpeedLimitMenu(
+            limit => owner.SetSpeedLimitAsync(this, limit),
+            current => owner.AskForCustomSpeedLimitAsync($"“{Name}”", current));
+        _speedLimit.Show(item.SpeedLimit);
     }
 
     public Guid Id { get; }
@@ -39,17 +44,19 @@ public sealed class DownloadViewModel : ObservableObject
 
     public IAsyncRelayCommand CopyLinkCommand { get; }
 
-    public IAsyncRelayCommand ChangeSpeedLimitCommand { get; }
+    /// <summary>This download's own speed limit: the presets and "Custom…", with the current one ticked.</summary>
+    public IReadOnlyList<MenuChoice> SpeedLimitChoices => _speedLimit.Choices;
 
     public DownloadStatus Status => Item.Status;
 
     /// <summary>The finished file's actual name (it may have been numbered), otherwise the planned one.</summary>
     public string Name => Item.FinalPath is { } path ? Path.GetFileName(path) : Item.FileName;
 
-    /// <summary>The line under the name: what went wrong, or where the file comes from.</summary>
+    /// <summary>The line under the name: what went wrong, where the file comes from, or where it was saved.</summary>
     public string Detail => Item switch
     {
         { Status: DownloadStatus.Failed, Error: { } error } => error,
+        { Status: DownloadStatus.Completed, FinalPath: { } path } => Path.GetDirectoryName(path) ?? path,
         { Status: DownloadStatus.Paused, WasInterrupted: true } => "Interrupted when the app closed unexpectedly. Resume to carry on.",
         { Status: DownloadStatus.Paused or DownloadStatus.Queued, SupportsResume: false, DownloadedBytes: > 0 } =>
             "This server doesn't support resuming, so it will start again from the beginning.",
@@ -94,6 +101,9 @@ public sealed class DownloadViewModel : ObservableObject
 
     public string TimeLeftText => IsDownloading && Item.EstimatedTimeRemaining is TimeSpan left ? Format.Duration(left) : "";
 
+    /// <summary>When it finished, e.g. "Today, 14:32".</summary>
+    public string FinishedText => Item.CompletedAt is { } at ? Format.When(at, DateTimeOffset.Now) : "";
+
     public string ToolTip => Item.Error is { } error ? $"{Item.Url}\n{error}" : Item.Url.ToString();
 
     public bool IsDownloading => Item.Status == DownloadStatus.Downloading;
@@ -110,16 +120,18 @@ public sealed class DownloadViewModel : ObservableObject
 
     public void Update(DownloadItem item)
     {
-        var previous = Item.Status;
+        var previous = Item;
         Item = item;
         OnPropertyChanged(string.Empty); // Every property derives from Item.
 
-        if (item.Status != previous)
+        if (item.SpeedLimit != previous.SpeedLimit)
+            _speedLimit.Show(item.SpeedLimit);
+
+        if (item.Status != previous.Status)
         {
             PauseCommand.NotifyCanExecuteChanged();
             ResumeCommand.NotifyCanExecuteChanged();
             OpenFileCommand.NotifyCanExecuteChanged();
-            ChangeSpeedLimitCommand.NotifyCanExecuteChanged();
         }
     }
 }

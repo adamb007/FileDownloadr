@@ -7,34 +7,38 @@
         Width="520" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
-    <StackPanel Margin="22,20" Spacing="16">
-        <StackPanel Spacing="6">
-            <TextBlock Text="Save downloads to" />
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseCommand}" Margin="8,0,0,0" />
-                <TextBox Text="{Binding DownloadFolder}" />
-            </DockPanel>
-        </StackPanel>
-
-        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,12,Auto">
-            <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                <TextBlock Text="Connections per download" />
-                <TextBlock Classes="secondary" Text="More connections are usually faster; some servers limit them." TextWrapping="Wrap" />
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Classes="accent" Content="Save" Click="OnSave" IsDefault="True" />
+                <Button Content="Cancel" Click="OnCancel" IsCancel="True" />
             </StackPanel>
-            <NumericUpDown Grid.Row="0" Grid.Column="1" Value="{Binding Connections}" Minimum="1"
-                           Maximum="{Binding MaxConnections}" Increment="1" FormatString="0" Width="130" />
+        </Border>
 
-            <StackPanel Grid.Row="2" VerticalAlignment="Center">
-                <TextBlock Text="Downloads at the same time" />
-                <TextBlock Classes="secondary" Text="Others wait in the queue." />
+        <StackPanel Margin="24,20,24,24" Spacing="18">
+            <StackPanel Spacing="6">
+                <TextBlock Text="Save downloads to" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseCommand}" Margin="8,0,0,0" />
+                    <TextBox Text="{Binding DownloadFolder}" />
+                </DockPanel>
             </StackPanel>
-            <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding MaxConcurrentDownloads}" Minimum="1"
-                           Maximum="{Binding MaxSimultaneous}" Increment="1" FormatString="0" Width="130" />
-        </Grid>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="accent" Content="Save" Click="OnSave" IsDefault="True" MinWidth="90" />
-            <Button Content="Cancel" Click="OnCancel" IsCancel="True" MinWidth="90" />
+            <Grid ColumnDefinitions="*,16,Auto" RowDefinitions="Auto,14,Auto">
+                <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                    <TextBlock Text="Connections per download" />
+                    <TextBlock Classes="secondary" Text="More connections are usually faster; some servers limit them." TextWrapping="Wrap" />
+                </StackPanel>
+                <NumericUpDown Grid.Row="0" Grid.Column="2" Value="{Binding Connections}" Minimum="1"
+                               Maximum="{Binding MaxConnections}" Increment="1" FormatString="0" Width="130" />
+
+                <StackPanel Grid.Row="2" VerticalAlignment="Center">
+                    <TextBlock Text="Downloads at the same time" />
+                    <TextBlock Classes="secondary" Text="Others wait in the queue." />
+                </StackPanel>
+                <NumericUpDown Grid.Row="2" Grid.Column="2" Value="{Binding MaxConcurrentDownloads}" Minimum="1"
+                               Maximum="{Binding MaxSimultaneous}" Increment="1" FormatString="0" Width="130" />
+            </Grid>
         </StackPanel>
-    </StackPanel>
+    </DockPanel>
 </Window>

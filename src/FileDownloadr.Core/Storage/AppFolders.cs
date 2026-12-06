@@ -12,6 +12,9 @@ public static class AppFolders
     /// <summary>Saved progress of unfinished downloads.</summary>
     public static string State => Path.Combine(Root, "State");
 
+    /// <summary>Finished downloads shown in the app's Completed list.</summary>
+    public static string History => Path.Combine(Root, "history.json");
+
     /// <summary>Partial (<c>.part</c>) files.</summary>
     public static string Temp => Path.Combine(Root, "Temp");
 

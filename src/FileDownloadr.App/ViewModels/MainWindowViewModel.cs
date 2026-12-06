@@ -1,49 +1,107 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FileDownloadr.App.Services;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Queue;
+using FileDownloadr.Core.Storage;
 
 namespace FileDownloadr.App.ViewModels;
 
 public sealed partial class MainWindowViewModel : ObservableObject
 {
+    public const int CurrentTab = 0;
+    public const int CompletedTab = 1;
+
     private readonly DownloadEngine _engine;
+    private readonly IDownloadHistory _history;
     private readonly SettingsStore _settingsStore;
     private readonly IDialogs _dialogs;
     private readonly Action<Action> _postToUi;
+    private readonly SpeedLimitMenu _overallSpeedLimit;
     private DownloadManager? _manager;
 
+    /// <param name="history">Where finished downloads are kept, for the Completed tab.</param>
     /// <param name="postToUi">Runs an action on the UI thread later; manager events arrive on background threads.</param>
-    public MainWindowViewModel(DownloadEngine engine, SettingsStore settingsStore, IDialogs dialogs, Action<Action> postToUi)
+    public MainWindowViewModel(
+        DownloadEngine engine,
+        IDownloadHistory history,
+        SettingsStore settingsStore,
+        IDialogs dialogs,
+        Action<Action> postToUi)
     {
         _engine = engine;
+        _history = history;
         _settingsStore = settingsStore;
         _dialogs = dialogs;
         _postToUi = postToUi;
         Settings = settingsStore.Load();
-        SelectedSpeedLimit = SpeedLimitOption.For(Settings.SpeedLimit);
-        Downloads.CollectionChanged += (_, _) => RefreshSummary();
+
+        _overallSpeedLimit = new SpeedLimitMenu(SetOverallSpeedLimitAsync,
+            current => AskForCustomSpeedLimitAsync("all downloads together", current));
+        _overallSpeedLimit.Show(Settings.SpeedLimit);
+        ConcurrencyChoices = [.. Enumerable.Range(1, SettingsLimits.MaxConcurrentDownloads)
+            .Select(n => new MenuChoice(n.ToString(CultureInfo.CurrentCulture), new RelayCommand(() => SetMaxConcurrentDownloads(n))))];
+        ShowConcurrency();
+
+        CurrentDownloads.CollectionChanged += (_, _) => RefreshSummary();
+        CompletedDownloads.CollectionChanged += (_, _) =>
+        {
+            RefreshSummary();
+            ClearCompletedCommand.NotifyCanExecuteChanged();
+        };
     }
 
-    public ObservableCollection<DownloadViewModel> Downloads { get; } = [];
+    /// <summary>Downloads that haven't finished: running, queued, paused and failed, in queue order.</summary>
+    public ObservableCollection<DownloadViewModel> CurrentDownloads { get; } = [];
+
+    /// <summary>Finished downloads, most recent first.</summary>
+    public ObservableCollection<DownloadViewModel> CompletedDownloads { get; } = [];
+
+    public IEnumerable<DownloadViewModel> AllDownloads => CurrentDownloads.Concat(CompletedDownloads);
 
     public AppSettings Settings { get; private set; }
 
-    public static IReadOnlyList<SpeedLimitOption> SpeedLimitOptions => SpeedLimitOption.Presets;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedDownload), nameof(IsCompletedTab), nameof(CanLimitSelected))]
+    [NotifyCanExecuteChangedFor(nameof(PauseSelectedCommand), nameof(ResumeSelectedCommand), nameof(RemoveSelectedCommand),
+        nameof(OpenSelectedCommand), nameof(OpenSelectedFolderCommand))]
+    public partial int SelectedTab { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(PauseSelectedCommand), nameof(ResumeSelectedCommand), nameof(RemoveSelectedCommand))]
-    public partial DownloadViewModel? SelectedDownload { get; set; }
+    [NotifyPropertyChangedFor(nameof(SelectedDownload), nameof(CanLimitSelected))]
+    [NotifyCanExecuteChangedFor(nameof(PauseSelectedCommand), nameof(ResumeSelectedCommand), nameof(RemoveSelectedCommand),
+        nameof(OpenSelectedCommand), nameof(OpenSelectedFolderCommand))]
+    public partial DownloadViewModel? SelectedCurrent { get; set; }
 
-    /// <summary>The overall speed limit.</summary>
     [ObservableProperty]
-    public partial SpeedLimitOption SelectedSpeedLimit { get; set; }
+    [NotifyPropertyChangedFor(nameof(SelectedDownload), nameof(CanLimitSelected))]
+    [NotifyCanExecuteChangedFor(nameof(PauseSelectedCommand), nameof(ResumeSelectedCommand), nameof(RemoveSelectedCommand),
+        nameof(OpenSelectedCommand), nameof(OpenSelectedFolderCommand))]
+    public partial DownloadViewModel? SelectedCompleted { get; set; }
+
+    /// <summary>The selected row on the tab being shown; the toolbar acts on it.</summary>
+    public DownloadViewModel? SelectedDownload => IsCompletedTab ? SelectedCompleted : SelectedCurrent;
+
+    public bool IsCompletedTab => SelectedTab == CompletedTab;
+
+    /// <summary>The selected download can be given its own speed limit.</summary>
+    public bool CanLimitSelected => SelectedDownload is { IsCompleted: false };
+
+    /// <summary>The overall speed limit: the presets and "Custom…", with the current one ticked.</summary>
+    public IReadOnlyList<MenuChoice> OverallSpeedLimitChoices => _overallSpeedLimit.Choices;
+
+    public string OverallSpeedLimitText => SpeedLimitOption.For(Settings.SpeedLimit).Label;
+
+    /// <summary>How many downloads may run at once.</summary>
+    public IReadOnlyList<MenuChoice> ConcurrencyChoices { get; }
+
+    public string ConcurrencyText => $"{Settings.MaxConcurrentDownloads} at a time";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddCommand), nameof(PauseAllCommand),
-        nameof(ResumeAllCommand), nameof(SettingsCommand))]
+        nameof(ResumeAllCommand), nameof(SettingsCommand), nameof(ClearCompletedCommand))]
     public partial bool IsLoaded { get; private set; }
 
     /// <summary>A problem to tell the user about, shown above the status bar until dismissed.</summary>
@@ -56,20 +114,37 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     public partial string TotalSpeedText { get; private set; } = "";
 
+    /// <summary>The number on the Current downloads tab, or empty when there are none.</summary>
     [ObservableProperty]
-    public partial bool IsEmpty { get; private set; }
+    public partial string CurrentCountText { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string CompletedCountText { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsCurrentEmpty { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsCompletedEmpty { get; private set; }
+
+    /// <summary>What the empty Current downloads tab says.</summary>
+    [ObservableProperty]
+    public partial string CurrentEmptyTitle { get; private set; } = "";
 
     /// <summary>Loads saved downloads and starts the queue.</summary>
     public async Task LoadAsync()
     {
         try
         {
-            var manager = await DownloadManager.LoadAsync(_engine);
+            var manager = await DownloadManager.LoadAsync(_engine, _history);
             manager.MaxConcurrentDownloads = Settings.MaxConcurrentDownloads;
             manager.SpeedLimit = Settings.SpeedLimit;
 
-            foreach (var item in manager.Downloads)
-                Downloads.Add(new DownloadViewModel(item, this));
+            var items = manager.Downloads;
+            foreach (var item in items.Where(i => i.Status != DownloadStatus.Completed))
+                CurrentDownloads.Add(new DownloadViewModel(item, this));
+            foreach (var item in items.Where(i => i.Status == DownloadStatus.Completed).OrderByDescending(i => i.CompletedAt))
+                CompletedDownloads.Add(new DownloadViewModel(item, this));
 
             manager.DownloadAdded += (_, item) => _postToUi(() => OnAddedOrChanged(item));
             manager.DownloadChanged += (_, item) => _postToUi(() => OnAddedOrChanged(item));
@@ -113,7 +188,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             // Its "added" event may still be on its way to the UI thread.
             if (Find(item.Id) is null)
                 OnAddedOrChanged(item);
-            SelectedDownload = Find(item.Id);
+            SelectedTab = CurrentTab;
+            if (CurrentDownloads.FirstOrDefault(d => d.Id == item.Id) is { } row)
+                SelectedCurrent = row;
         }
     }
 
@@ -133,15 +210,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool HasSelection() => SelectedDownload is not null;
 
     /// <summary>Double-click or Enter: opens a finished file.</summary>
-    [RelayCommand]
-    private Task OpenSelectedAsync() =>
-        SelectedDownload is { IsCompleted: true } d ? OpenFileAsync(d) : Task.CompletedTask;
+    [RelayCommand(CanExecute = nameof(CanOpenSelected))]
+    private Task OpenSelectedAsync() => SelectedDownload is { IsCompleted: true } d ? OpenFileAsync(d) : Task.CompletedTask;
+
+    private bool CanOpenSelected() => SelectedDownload?.IsCompleted == true;
+
+    [RelayCommand(CanExecute = nameof(HasSelection))]
+    private Task OpenSelectedFolderAsync() => SelectedDownload is { } d ? OpenFolderAsync(d) : Task.CompletedTask;
 
     [RelayCommand(CanExecute = nameof(IsLoaded))]
     private Task PauseAllAsync() => RunAsync(m => m.PauseAllAsync());
 
     [RelayCommand(CanExecute = nameof(IsLoaded))]
     private Task ResumeAllAsync() => RunAsync(m => m.ResumeAllAsync());
+
+    /// <summary>Removes every finished download from the list, keeping the files.</summary>
+    [RelayCommand(CanExecute = nameof(CanClearCompleted))]
+    private async Task ClearCompletedAsync()
+    {
+        int count = CompletedDownloads.Count;
+        string message = count == 1
+            ? "Remove the finished download from the list? The file stays where it is."
+            : $"Remove all {count} finished downloads from the list? The files stay where they are.";
+        if (await _dialogs.ConfirmAsync("Clear the list", message, "Clear list"))
+            await RunAsync(m => m.ClearCompletedAsync(), "Couldn't clear the list");
+    }
+
+    private bool CanClearCompleted() => IsLoaded && CompletedDownloads.Count > 0;
 
     [RelayCommand(CanExecute = nameof(IsLoaded))]
     private async Task SettingsAsync()
@@ -153,17 +248,40 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SaveSettings(settings.ToSettings(Settings));
         if (_manager is { } manager)
             manager.MaxConcurrentDownloads = Settings.MaxConcurrentDownloads;
+        ShowConcurrency();
     }
 
     [RelayCommand]
     private void DismissMessage() => Message = null;
 
-    partial void OnSelectedSpeedLimitChanged(SpeedLimitOption value)
+    // ---- Status bar ------------------------------------------------------------------------
+
+    /// <summary>Sets the overall speed limit, in bytes per second (0 for unlimited), and remembers it.</summary>
+    public Task SetOverallSpeedLimitAsync(long bytesPerSecond)
     {
         if (_manager is { } manager)
-            manager.SpeedLimit = value.BytesPerSecond;
-        if (value.BytesPerSecond != Settings.SpeedLimit)
-            SaveSettings(Settings with { SpeedLimit = value.BytesPerSecond });
+            manager.SpeedLimit = bytesPerSecond;
+        if (bytesPerSecond != Settings.SpeedLimit)
+            SaveSettings(Settings with { SpeedLimit = bytesPerSecond });
+        _overallSpeedLimit.Show(Settings.SpeedLimit);
+        OnPropertyChanged(nameof(OverallSpeedLimitText));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Sets how many downloads may run at once, and remembers it.</summary>
+    public void SetMaxConcurrentDownloads(int count)
+    {
+        SaveSettings(Settings with { MaxConcurrentDownloads = count });
+        if (_manager is { } manager)
+            manager.MaxConcurrentDownloads = Settings.MaxConcurrentDownloads;
+        ShowConcurrency();
+    }
+
+    private void ShowConcurrency()
+    {
+        for (int i = 0; i < ConcurrencyChoices.Count; i++)
+            ConcurrencyChoices[i].IsSelected = i + 1 == Settings.MaxConcurrentDownloads;
+        OnPropertyChanged(nameof(ConcurrencyText));
     }
 
     // ---- Actions on one download -----------------------------------------------------------
@@ -187,11 +305,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await RunAsync(m => m.RemoveAsync(download.Id), "Couldn't remove the download");
     }
 
-    public async Task ChangeSpeedLimitAsync(DownloadViewModel download)
+    /// <summary>Sets one download's own speed limit, in bytes per second (0 for unlimited).</summary>
+    public Task SetSpeedLimitAsync(DownloadViewModel download, long bytesPerSecond) =>
+        RunAsync(m => m.SetSpeedLimitAsync(download.Id, bytesPerSecond));
+
+    /// <summary>Asks the user for a speed limit that isn't a preset; null if they cancel.</summary>
+    public async Task<long?> AskForCustomSpeedLimitAsync(string what, long current)
     {
-        var current = SpeedLimitOption.For(download.Item.SpeedLimit);
-        if (await _dialogs.PickSpeedLimitAsync(download.Name, current) is { } chosen && chosen != current)
-            await RunAsync(m => m.SetSpeedLimitAsync(download.Id, chosen.BytesPerSecond));
+        var custom = new CustomSpeedLimitViewModel(what, current);
+        return await _dialogs.ShowCustomSpeedLimitAsync(custom) ? custom.BytesPerSecond : null;
     }
 
     public async Task OpenFileAsync(DownloadViewModel download)
@@ -217,20 +339,36 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     // ---- Updates from the manager ----------------------------------------------------------
 
-    private void OnAddedOrChanged(DownloadItem item)
+    /// <summary>Adds or updates a row. A download that has just finished moves to the top of the Completed tab.</summary>
+    internal void OnAddedOrChanged(DownloadItem item)
     {
-        if (Find(item.Id) is { } existing)
+        if (Find(item.Id) is { } row)
         {
-            existing.Update(item);
-            if (existing == SelectedDownload)
+            bool wasCompleted = row.IsCompleted;
+            row.Update(item);
+            if (!wasCompleted && row.IsCompleted)
+            {
+                if (SelectedCurrent == row)
+                    SelectedCurrent = null;
+                CurrentDownloads.Remove(row);
+                CompletedDownloads.Insert(0, row);
+            }
+
+            if (row == SelectedDownload)
             {
                 PauseSelectedCommand.NotifyCanExecuteChanged();
                 ResumeSelectedCommand.NotifyCanExecuteChanged();
+                OpenSelectedCommand.NotifyCanExecuteChanged();
+                OnPropertyChanged(nameof(CanLimitSelected));
             }
         }
         else
         {
-            Downloads.Add(new DownloadViewModel(item, this));
+            row = new DownloadViewModel(item, this);
+            if (row.IsCompleted)
+                CompletedDownloads.Insert(0, row);
+            else
+                CurrentDownloads.Add(row);
         }
 
         RefreshSummary();
@@ -238,19 +376,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void OnRemoved(Guid id)
     {
-        if (Find(id) is { } existing)
-            Downloads.Remove(existing);
+        if (CurrentDownloads.FirstOrDefault(d => d.Id == id) is { } current)
+            CurrentDownloads.Remove(current);
+        else if (CompletedDownloads.FirstOrDefault(d => d.Id == id) is { } completed)
+            CompletedDownloads.Remove(completed);
     }
 
-    private DownloadViewModel? Find(Guid id) => Downloads.FirstOrDefault(d => d.Id == id);
+    private DownloadViewModel? Find(Guid id) => AllDownloads.FirstOrDefault(d => d.Id == id);
 
     private void RefreshSummary()
     {
-        IsEmpty = IsLoaded && Downloads.Count == 0;
+        IsCurrentEmpty = IsLoaded && CurrentDownloads.Count == 0;
+        IsCompletedEmpty = IsLoaded && CompletedDownloads.Count == 0;
+        CurrentEmptyTitle = CompletedDownloads.Count == 0 ? "No downloads yet" : "Nothing downloading";
+        CurrentCountText = CurrentDownloads.Count > 0 ? CurrentDownloads.Count.ToString(CultureInfo.CurrentCulture) : "";
+        CompletedCountText = CompletedDownloads.Count > 0 ? CompletedDownloads.Count.ToString(CultureInfo.CurrentCulture) : "";
 
-        int downloading = Downloads.Count(d => d.Status == DownloadStatus.Downloading);
-        int queued = Downloads.Count(d => d.Status == DownloadStatus.Queued);
-        int failed = Downloads.Count(d => d.Status == DownloadStatus.Failed);
+        int downloading = CurrentDownloads.Count(d => d.Status == DownloadStatus.Downloading);
+        int queued = CurrentDownloads.Count(d => d.Status == DownloadStatus.Queued);
+        int failed = CurrentDownloads.Count(d => d.Status == DownloadStatus.Failed);
         var parts = new List<string>();
         if (downloading > 0)
             parts.Add($"{downloading} downloading");
@@ -258,9 +402,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             parts.Add($"{queued} queued");
         if (failed > 0)
             parts.Add($"{failed} failed");
-        SummaryText = parts.Count > 0 ? string.Join(" · ", parts) : Downloads.Count == 0 ? "" : "Nothing downloading";
+        SummaryText = parts.Count > 0 ? string.Join(" · ", parts) : CurrentDownloads.Count == 0 ? "" : "Nothing downloading";
 
-        double speed = Downloads.Where(d => d.IsDownloading).Sum(d => d.Item.BytesPerSecond);
+        double speed = CurrentDownloads.Where(d => d.IsDownloading).Sum(d => d.Item.BytesPerSecond);
         TotalSpeedText = downloading > 0 ? Format.Speed(speed) : "";
     }
 

@@ -34,4 +34,17 @@ public static class Format
             return string.Create(CultureInfo.CurrentCulture, $"{(int)duration.TotalHours} h {duration.Minutes:00} min");
         return string.Create(CultureInfo.CurrentCulture, $"{(int)duration.TotalDays} days");
     }
+
+    /// <summary>When something happened, in local time: "Today, 14:32", "Yesterday, 09:10" or "3 Dec 2026, 18:05".</summary>
+    public static string When(DateTimeOffset when, DateTimeOffset now)
+    {
+        var local = when.ToLocalTime();
+        var today = now.ToLocalTime().Date;
+        string time = local.ToString("t", CultureInfo.CurrentCulture);
+        if (local.Date == today)
+            return "Today, " + time;
+        if (local.Date == today.AddDays(-1))
+            return "Yesterday, " + time;
+        return local.ToString("d MMM yyyy", CultureInfo.CurrentCulture) + ", " + time;
+    }
 }

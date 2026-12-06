@@ -52,7 +52,8 @@ internal sealed class FakeDialogs : IDialogs
 
     public bool ConfirmAnswer { get; set; } = true;
 
-    public SpeedLimitOption? SpeedLimitAnswer { get; set; }
+    /// <summary>What the user does in the Custom speed limit dialog. By default they cancel.</summary>
+    public Func<CustomSpeedLimitViewModel, bool>? OnCustomSpeedLimit { get; set; }
 
     public string? FolderAnswer { get; set; }
 
@@ -74,8 +75,8 @@ internal sealed class FakeDialogs : IDialogs
         return Task.FromResult(ConfirmAnswer);
     }
 
-    public Task<SpeedLimitOption?> PickSpeedLimitAsync(string fileName, SpeedLimitOption current) =>
-        Task.FromResult(SpeedLimitAnswer);
+    public Task<bool> ShowCustomSpeedLimitAsync(CustomSpeedLimitViewModel viewModel) =>
+        Task.FromResult(OnCustomSpeedLimit?.Invoke(viewModel) ?? false);
 
     public Task<string?> PickFolderAsync(string title, string? startFolder) => Task.FromResult(FolderAnswer);
 
@@ -121,7 +122,7 @@ internal sealed class AppHarness : IDisposable
     public UiQueue Ui { get; } = new();
 
     public MainWindowViewModel CreateViewModel(Action<Action>? postToUi = null) =>
-        new(Engine.Engine, new SettingsStore(SettingsPath), Dialogs, postToUi ?? Ui.Post);
+        new(Engine.Engine, Engine.OpenHistory(), new SettingsStore(SettingsPath), Dialogs, postToUi ?? Ui.Post);
 
     public async Task<MainWindowViewModel> LoadViewModelAsync()
     {

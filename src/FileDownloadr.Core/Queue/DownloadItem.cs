@@ -49,6 +49,9 @@ public sealed record DownloadItem
 
     public DateTimeOffset CreatedAt { get; init; }
 
+    /// <summary>When it finished; null until then.</summary>
+    public DateTimeOffset? CompletedAt { get; init; }
+
     public double? Fraction =>
         TotalBytes is long total && total > 0 ? Math.Min(1.0, (double)DownloadedBytes / total) : null;
 

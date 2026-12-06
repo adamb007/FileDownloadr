@@ -13,8 +13,8 @@ public interface IDialogs
 
     Task<bool> ConfirmAsync(string title, string message, string confirmText);
 
-    /// <summary>Asks for a speed limit for one download; null if the user cancelled.</summary>
-    Task<SpeedLimitOption?> PickSpeedLimitAsync(string fileName, SpeedLimitOption current);
+    /// <summary>Asks for a speed limit of the user's choosing. Returns true if they chose one.</summary>
+    Task<bool> ShowCustomSpeedLimitAsync(CustomSpeedLimitViewModel viewModel);
 
     /// <summary>Lets the user pick a folder; null if they cancelled.</summary>
     Task<string?> PickFolderAsync(string title, string? startFolder);

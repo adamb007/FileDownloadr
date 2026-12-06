@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:FileDownloadr.App.ViewModels"
+        x:Class="FileDownloadr.App.Views.CustomSpeedLimitWindow"
+        x:DataType="vm:CustomSpeedLimitViewModel"
+        Title="Custom speed limit"
+        Width="420" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Classes="accent" Content="Set limit" Click="OnOk" IsDefault="True" IsEnabled="{Binding IsValid}" />
+                <Button Content="Cancel" Click="OnCancel" IsCancel="True" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Margin="24,20,24,24" Spacing="12">
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <NumericUpDown x:Name="AmountBox" Value="{Binding Amount}" Minimum="0" Maximum="{x:Static vm:CustomSpeedLimitViewModel.MaxAmount}"
+                               Increment="100" FormatString="0.#" Width="160" />
+                <ComboBox ItemsSource="{x:Static vm:CustomSpeedLimitViewModel.Units}" SelectedItem="{Binding Unit}" MinWidth="90" />
+            </StackPanel>
+            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                       Text="1 MB/s is 1024 KB/s. The overall limit and each download's own limit both apply." />
+        </StackPanel>
+    </DockPanel>
+</Window>

@@ -14,10 +14,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        DownloadList.DoubleTapped += OnDownloadDoubleTapped;
+        CompletedList.DoubleTapped += OnCompletedDoubleTapped;
     }
 
-    private void OnDownloadDoubleTapped(object? sender, TappedEventArgs e)
+    private void OnCompletedDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is MainWindowViewModel viewModel)
             viewModel.OpenSelectedCommand.Execute(null);

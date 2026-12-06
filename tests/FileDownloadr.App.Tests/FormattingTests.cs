@@ -48,6 +48,54 @@ public class FormattingTests
         Assert.Equal(Format.Speed(300_000), SpeedLimitOption.For(300_000).Label);
     }
 
+    [Theory]
+    [InlineData(-1, "Today, 14:00")]
+    [InlineData(-15, "Today, 00:00")]
+    [InlineData(-16, "Yesterday, 23:00")]
+    [InlineData(-24 * 3, "3 Dec 2026, 15:00")]
+    public void When(int hoursAgo, string expected)
+    {
+        using var _ = new InvariantCulture();
+        var now = new DateTimeOffset(new DateTime(2026, 12, 6, 15, 0, 0, DateTimeKind.Local));
+        Assert.Equal(expected, Format.When(now.AddHours(hoursAgo), now));
+    }
+
+    [Theory]
+    [InlineData(0, 500, "KB/s")] // Unlimited: a reasonable starting point.
+    [InlineData(300_000, 293, "KB/s")]
+    [InlineData(2 * 1024 * 1024, 2, "MB/s")]
+    [InlineData(2_621_440, 2.5, "MB/s")]
+    [InlineData(1_000_000, 977, "KB/s")]
+    public void TheCustomSpeedLimitDialog_StartsFromTheCurrentLimit(long current, double amount, string unit)
+    {
+        var custom = new CustomSpeedLimitViewModel("all downloads", current);
+
+        Assert.Equal((decimal)amount, custom.Amount);
+        Assert.Equal(unit, custom.Unit);
+    }
+
+    [Theory]
+    [InlineData(750, "KB/s", 768_000L)]
+    [InlineData(1.5, "MB/s", 1_572_864L)]
+    [InlineData(1, "KB/s", 1024L)]
+    [InlineData(0, "KB/s", null)]
+    [InlineData(0.5, "KB/s", null)] // Less than 1 KB/s.
+    [InlineData(200_000, "MB/s", null)]
+    public void TheCustomSpeedLimitDialog_WorksOutTheLimit(double amount, string unit, long? expected)
+    {
+        var custom = new CustomSpeedLimitViewModel("x", 0) { Amount = (decimal)amount, Unit = unit };
+
+        Assert.Equal(expected, custom.BytesPerSecond);
+        Assert.Equal(expected is not null, custom.IsValid);
+    }
+
+    [Fact]
+    public void TheCustomSpeedLimitDialog_WithNoNumber_HasNoLimit()
+    {
+        var custom = new CustomSpeedLimitViewModel("x", 0) { Amount = null };
+        Assert.False(custom.IsValid);
+    }
+
     private sealed class InvariantCulture : IDisposable
     {
         private readonly CultureInfo _previous = CultureInfo.CurrentCulture;

@@ -23,7 +23,7 @@ public partial class App : Application
             var engine = new DownloadEngine(http, new JsonFileStateStore(AppFolders.State), AppFolders.Temp);
             var window = new MainWindow();
             var viewModel = new MainWindowViewModel(
-                engine, SettingsStore.Default, new WindowDialogs(window), action => Dispatcher.UIThread.Post(action));
+                engine, new JsonDownloadHistory(AppFolders.History), SettingsStore.Default, new WindowDialogs(window), action => Dispatcher.UIThread.Post(action));
 
             window.DataContext = viewModel;
             window.Opened += async (_, _) => await viewModel.LoadAsync();
