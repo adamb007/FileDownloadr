@@ -38,6 +38,69 @@ public class ResumeTests
     }
 
     [Fact]
+    public async Task Resume_RetriesTemporaryServerErrorsWhileRecheckingTheFile()
+    {
+        var content = TestData.RandomBytes(Length);
+        using var h = new EngineHarness(content);
+        var paused = await h.RunAndPauseAsync(await h.CreateAsync(), afterBytes: Length / 4);
+        long servedBeforePause = h.Server.BytesServed;
+        long missing = Length - paused.DownloadedBytes;
+        long slack = (long)paused.Segments.Count * h.Options.BufferSize * 2;
+        int probesBefore = h.Server.Requests.Count(r => r.IsProbe);
+
+        h.Server.FailProbes(2, new Fault.Status(System.Net.HttpStatusCode.ServiceUnavailable));
+        var result = await h.CreateEngine().RunAsync(paused);
+
+        Assert.Equal(DownloadStatus.Completed, result.Status);
+        Assert.Equal(content, await File.ReadAllBytesAsync(result.FinalPath!));
+        Assert.Equal(probesBefore + 3, h.Server.Requests.Count(r => r.IsProbe));
+        Assert.True(h.Server.BytesServed - servedBeforePause <= missing + slack, "Finished bytes were downloaded again.");
+    }
+
+    [Fact]
+    public async Task Resume_ServerThatNeverAnswersTheRecheck_TimesOutAndRetries()
+    {
+        var content = TestData.RandomBytes(Length);
+        var options = EngineHarness.FastOptions with { StallTimeout = TimeSpan.FromMilliseconds(300) };
+        using var h = new EngineHarness(content, options);
+        var paused = await h.RunAndPauseAsync(await h.CreateAsync(), afterBytes: Length / 4);
+
+        h.Server.FailProbes(1, new Fault.NoResponse());
+        var result = await h.CreateEngine().RunAsync(paused);
+
+        Assert.Equal(DownloadStatus.Completed, result.Status);
+        Assert.Equal(content, await File.ReadAllBytesAsync(result.FinalPath!));
+    }
+
+    [Fact]
+    public async Task Resume_WhenTheServerStaysDown_FailsButKeepsTheProgressForLater()
+    {
+        var content = TestData.RandomBytes(Length);
+        using var h = new EngineHarness(content, EngineHarness.FastOptions with { MaxRetries = 2 });
+        var paused = await h.RunAndPauseAsync(await h.CreateAsync(), afterBytes: Length / 4);
+        long downloadedAtPause = paused.DownloadedBytes;
+
+        h.Server.FailProbes(int.MaxValue, new Fault.Status(System.Net.HttpStatusCode.ServiceUnavailable));
+        var failed = await h.CreateEngine().RunAsync(paused);
+
+        Assert.Equal(DownloadStatus.Failed, failed.Status);
+        Assert.Contains("Giving up after 2 retries", failed.Error);
+        var saved = await h.OpenStore().LoadAsync(paused.Id);
+        Assert.Equal(DownloadStatus.Failed, saved!.Status);
+        Assert.Equal(downloadedAtPause, saved.DownloadedBytes);
+        Assert.True(File.Exists(saved.TempFilePath));
+
+        // Once the server is back, the download continues from where it was paused.
+        h.Server.Faults = null;
+        long servedBeforeRetry = h.Server.BytesServed;
+        var result = await h.CreateEngine().RunAsync(saved);
+
+        Assert.Equal(DownloadStatus.Completed, result.Status);
+        Assert.Equal(content, await File.ReadAllBytesAsync(result.FinalPath!));
+        Assert.True(h.Server.BytesServed - servedBeforeRetry < Length);
+    }
+
+    [Fact]
     public async Task SavedProgressNeverClaimsBytesThatAreNotInTheFile()
     {
         var content = TestData.RandomBytes(Length);

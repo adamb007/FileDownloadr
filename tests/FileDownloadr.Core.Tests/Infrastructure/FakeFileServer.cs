@@ -20,6 +20,9 @@ internal abstract record Fault
     /// <summary>Sends the headers, then never sends any body data.</summary>
     public sealed record Stall : Fault;
 
+    /// <summary>Accepts the request but never sends a response.</summary>
+    public sealed record NoResponse : Fault;
+
     /// <summary>Waits this long before every body read.</summary>
     public sealed record Slow(TimeSpan DelayPerRead) : Fault;
 }
@@ -98,10 +101,17 @@ internal sealed class FakeFileServer : HttpMessageHandler
         Faults = request => !request.IsProbe && Interlocked.Decrement(ref remaining) >= 0 ? fault : null;
     }
 
+    /// <summary>Applies <paramref name="fault"/> to the first <paramref name="count"/> probe requests.</summary>
+    public void FailProbes(int count, Fault fault)
+    {
+        int remaining = count;
+        Faults = request => request.IsProbe && Interlocked.Decrement(ref remaining) >= 0 ? fault : null;
+    }
+
     /// <summary>Applies <paramref name="fault"/> to every non-probe request.</summary>
     public void FailAllDownloads(Fault fault) => Faults = request => request.IsProbe ? null : fault;
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var resource = Volatile.Read(ref _resource);
         var range = request.Headers.Range?.Ranges.FirstOrDefault();
@@ -115,6 +125,8 @@ internal sealed class FakeFileServer : HttpMessageHandler
         _requests.Enqueue(served);
 
         var fault = Faults?.Invoke(served);
+        if (fault is Fault.NoResponse)
+            await Task.Delay(Timeout.Infinite, cancellationToken);
         var response = new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request };
 
         if (fault is Fault.Status status)
@@ -123,7 +135,7 @@ internal sealed class FakeFileServer : HttpMessageHandler
             if (status.RetryAfter is TimeSpan retryAfter)
                 response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAfter);
             response.Content = new ByteArrayContent([]);
-            return Task.FromResult(response);
+            return response;
         }
 
         long total = resource.Content.Length;
@@ -165,7 +177,7 @@ internal sealed class FakeFileServer : HttpMessageHandler
             content.Headers.TryAddWithoutValidation("Content-Disposition", ContentDisposition);
 
         response.Content = content;
-        return Task.FromResult(response);
+        return response;
     }
 
     private static bool IfRangeMatches(RangeConditionHeaderValue? condition, Resource resource)

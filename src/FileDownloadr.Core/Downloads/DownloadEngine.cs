@@ -46,7 +46,7 @@ public sealed class DownloadEngine
             ? new Dictionary<string, string>()
             : new Dictionary<string, string>(request.Headers);
 
-        var info = await ResourceProbe.ProbeAsync(Http, request.Url, headers, cancellationToken).ConfigureAwait(false);
+        var info = await ProbeAsync(request.Url, headers, cancellationToken).ConfigureAwait(false);
 
         var id = Guid.NewGuid();
         Directory.CreateDirectory(_tempDirectory);
@@ -77,6 +77,28 @@ public sealed class DownloadEngine
     {
         ArgumentNullException.ThrowIfNull(state);
         return new DownloadRun(this, state, progress).ExecuteAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Probes the server, giving up after <see cref="DownloadEngineOptions.StallTimeout"/> if it doesn't answer
+    /// (the HttpClient itself has no timeout, so large downloads aren't cut off).
+    /// </summary>
+    internal async Task<ResourceInfo> ProbeAsync(
+        Uri url,
+        IReadOnlyDictionary<string, string> headers,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(Options.StallTimeout);
+        try
+        {
+            return await ResourceProbe.ProbeAsync(Http, url, headers, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new DownloadException(
+                $"The server did not respond within {Options.StallTimeout.TotalSeconds:0.#} seconds.", ex, isTransient: true);
+        }
     }
 
     internal void ApplyResourceInfo(DownloadState state, ResourceInfo info)

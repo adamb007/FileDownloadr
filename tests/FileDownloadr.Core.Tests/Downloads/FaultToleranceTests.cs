@@ -86,6 +86,19 @@ public class FaultToleranceTests
     }
 
     [Fact]
+    public async Task AddingADownload_WhenTheServerNeverAnswers_FailsWithAClearError()
+    {
+        var options = EngineHarness.FastOptions with { StallTimeout = TimeSpan.FromMilliseconds(300) };
+        using var h = new EngineHarness(TestData.RandomBytes(1000), options);
+        h.Server.FailProbes(1, new Fault.NoResponse());
+
+        var ex = await Assert.ThrowsAsync<DownloadException>(() => h.CreateAsync());
+
+        Assert.True(ex.IsTransient);
+        Assert.Contains("did not respond", ex.Message);
+    }
+
+    [Fact]
     public async Task GivesUpAfterMaxRetries_AndSavesTheFailure()
     {
         using var h = new EngineHarness(TestData.RandomBytes(100_000), EngineHarness.FastOptions with { MaxRetries = 2 });

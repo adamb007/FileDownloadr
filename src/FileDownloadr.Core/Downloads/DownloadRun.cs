@@ -107,7 +107,7 @@ internal sealed class DownloadRun
             return;
         }
 
-        var info = await ResourceProbe.ProbeAsync(_engine.Http, _state.Url, _state.Headers, ct).ConfigureAwait(false);
+        var info = await ProbeWithRetriesAsync(ct).ConfigureAwait(false);
         if (HasChanged(info))
             throw new ResourceChangedException("The file on the server has changed since this download started.");
     }
@@ -123,10 +123,30 @@ internal sealed class DownloadRun
 
     private async Task RestartAsync(CancellationToken ct)
     {
-        var info = await ResourceProbe.ProbeAsync(_engine.Http, _state.Url, _state.Headers, ct).ConfigureAwait(false);
+        var info = await ProbeWithRetriesAsync(ct).ConfigureAwait(false);
         lock (_gate)
             _engine.ApplyResourceInfo(_state, info);
         File.Delete(_state.TempFilePath);
+    }
+
+    /// <summary>Re-checks the file on the server, retrying temporary failures like a segment would.</summary>
+    private async Task<ResourceInfo> ProbeWithRetriesAsync(CancellationToken ct)
+    {
+        int failures = 0;
+        while (true)
+        {
+            try
+            {
+                return await _engine.ProbeAsync(_state.Url, _state.Headers, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsTransient(ex, ct))
+            {
+                failures++;
+                if (failures > _options.MaxRetries)
+                    throw GiveUp(ex);
+                await Task.Delay(RetryDelay(failures, ex), ct).ConfigureAwait(false);
+            }
+        }
     }
 
     // ---- Main download ----------------------------------------------------------------------

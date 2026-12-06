@@ -1,7 +1,7 @@
 # FileDownloadr roadmap
 
 ## Current status (2026-12-06)
-Phase 1 engine, CLI and automated tests are done: 138 xUnit tests pass (`dotnet test`, ~4 s) and the build has
+Phase 1 engine, CLI and automated tests are done: 142 xUnit tests pass (`dotnet test`, ~4 s) and the build has
 no warnings. **Next step: try real downloads with the CLI** against a range of servers, then start Phase 2.
 
 Test coverage (`tests/FileDownloadr.Core.Tests`):
@@ -15,9 +15,7 @@ Test coverage (`tests/FileDownloadr.Core.Tests`):
   `MaxRetries` with `Failed` saved, permanent errors not retried, file naming and never overwriting
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `JsonFileStateStore`, `HttpRequests`,
   `ResourceProbe`, progress maths, option validation
-
-Noticed while testing (decide before Phase 2): the re-probe on resume isn't retried, so a temporary server
-error (e.g. 503) at the moment of resuming marks the download `Failed` instead of retrying.
+- Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
 
 ## Phase 1: Download engine
 - [x] Multi-connection downloads using HTTP range requests
