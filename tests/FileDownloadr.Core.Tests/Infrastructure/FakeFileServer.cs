@@ -52,6 +52,9 @@ internal sealed class FakeFileServer : HttpMessageHandler
     private Resource _resource;
     private long _bytesServed;
     private int _requestCount;
+    private int _open;
+    private int _peakOpen;
+    private int _refusals;
 
     public FakeFileServer(byte[] content, string? etag = "\"v1\"", DateTimeOffset? lastModified = null)
     {
@@ -76,6 +79,18 @@ internal sealed class FakeFileServer : HttpMessageHandler
 
     /// <summary>Decides, per request, whether something should go wrong. Called concurrently.</summary>
     public Func<ServedRequest, Fault?>? Faults { get; set; }
+
+    /// <summary>
+    /// When set, a download request beyond this many open responses gets 429 Too Many Requests,
+    /// like servers that limit connections per user.
+    /// </summary>
+    public int? MaxOpenDownloads { get; set; }
+
+    /// <summary>How many requests were refused because of <see cref="MaxOpenDownloads"/>.</summary>
+    public int TooManyRequestsRefusals => Volatile.Read(ref _refusals);
+
+    /// <summary>The most download responses that were open at once.</summary>
+    public int PeakOpenDownloads => Volatile.Read(ref _peakOpen);
 
     public byte[] Content => Volatile.Read(ref _resource).Content;
 
@@ -138,6 +153,23 @@ internal sealed class FakeFileServer : HttpMessageHandler
             return response;
         }
 
+        Action? onClose = null;
+        if (!served.IsProbe && MaxOpenDownloads is int limit)
+        {
+            int open = Interlocked.Increment(ref _open);
+            if (open > limit)
+            {
+                Interlocked.Decrement(ref _open);
+                Interlocked.Increment(ref _refusals);
+                response.StatusCode = HttpStatusCode.TooManyRequests;
+                response.Content = new ByteArrayContent([]);
+                return response;
+            }
+
+            InterlockedMax(ref _peakOpen, open);
+            onClose = () => Interlocked.Decrement(ref _open);
+        }
+
         long total = resource.Content.Length;
         HttpContent content;
         if (SupportsRanges && range is not null && IfRangeMatches(request.Headers.IfRange, resource))
@@ -147,13 +179,14 @@ internal sealed class FakeFileServer : HttpMessageHandler
             if (from >= total || from > to)
             {
                 response.StatusCode = HttpStatusCode.RequestedRangeNotSatisfiable;
+                onClose?.Invoke();
                 content = new ByteArrayContent([]);
                 content.Headers.ContentRange = new ContentRangeHeaderValue(total);
             }
             else
             {
                 response.StatusCode = HttpStatusCode.PartialContent;
-                content = new StreamContent(new BodyStream(this, resource, from, to - from + 1, fault));
+                content = new StreamContent(new BodyStream(this, resource, from, to - from + 1, fault, onClose));
                 content.Headers.ContentLength = to - from + 1;
                 content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, total);
             }
@@ -161,7 +194,7 @@ internal sealed class FakeFileServer : HttpMessageHandler
         else
         {
             // No range support, no Range header, or If-Range didn't match: send the whole file.
-            content = new StreamContent(new BodyStream(this, resource, 0, total, fault));
+            content = new StreamContent(new BodyStream(this, resource, 0, total, fault, onClose));
             if (SendContentLength)
                 content.Headers.ContentLength = total;
         }
@@ -199,14 +232,16 @@ internal sealed class FakeFileServer : HttpMessageHandler
         private readonly long _count;
         private readonly Fault? _fault;
         private long _sent;
+        private Action? _onClose;
 
-        public BodyStream(FakeFileServer server, Resource resource, long offset, long count, Fault? fault)
+        public BodyStream(FakeFileServer server, Resource resource, long offset, long count, Fault? fault, Action? onClose)
         {
             _server = server;
             _resource = resource;
             _offset = offset;
             _count = count;
             _fault = fault;
+            _onClose = onClose;
         }
 
         public override bool CanRead => true;
@@ -272,5 +307,25 @@ internal sealed class FakeFileServer : HttpMessageHandler
         public override void SetLength(long value) => throw new NotSupportedException();
 
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            // The client closed the response: the connection no longer counts towards MaxOpenDownloads.
+            if (disposing)
+                Interlocked.Exchange(ref _onClose, null)?.Invoke();
+            base.Dispose(disposing);
+        }
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int current = Volatile.Read(ref target);
+        while (value > current)
+        {
+            int seen = Interlocked.CompareExchange(ref target, value, current);
+            if (seen == current)
+                return;
+            current = seen;
+        }
     }
 }

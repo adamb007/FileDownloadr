@@ -16,9 +16,10 @@ internal sealed class DownloadRun
     private readonly DownloadState _state;
     private readonly IProgress<DownloadProgress>? _progress;
 
-    // Guards _state.Segments, segment fields, _state.TotalLength and _active.
+    // Guards _state.Segments, segment fields, _state.TotalLength, _active and _liveWorkers.
     private readonly Lock _gate = new();
     private readonly HashSet<SegmentState> _active = [];
+    private int _liveWorkers;
     private readonly SemaphoreSlim _saveLock = new(1, 1);
 
     private FileStream? _file;
@@ -196,6 +197,8 @@ internal sealed class DownloadRun
     {
         using var workersCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Exception? firstError = null;
+        lock (_gate)
+            _liveWorkers = _state.MaxConnections;
 
         var workers = Enumerable.Range(0, _state.MaxConnections).Select(_ => Task.Run(async () =>
         {
@@ -230,19 +233,30 @@ internal sealed class DownloadRun
             if (segment is null)
                 return;
 
+            bool retired = false;
             try
             {
-                await DownloadSegmentAsync(segment, ct).ConfigureAwait(false);
+                retired = !await DownloadSegmentAsync(segment, ct).ConfigureAwait(false);
             }
             finally
             {
-                lock (_gate)
-                    _active.Remove(segment);
+                // A retired worker has already handed the segment back, and another worker may own it now.
+                if (!retired)
+                {
+                    lock (_gate)
+                        _active.Remove(segment);
+                }
             }
+
+            if (retired)
+                return;
         }
     }
 
-    /// <summary>Takes an unstarted segment, or splits the largest in-progress one (dynamic segmentation).</summary>
+    /// <summary>
+    /// Takes an unstarted segment, or splits the largest in-progress one (dynamic segmentation).
+    /// Returns null when there's nothing left to do, and the worker then stops.
+    /// </summary>
     private SegmentState? AcquireSegment()
     {
         lock (_gate)
@@ -267,11 +281,31 @@ internal sealed class DownloadRun
                 return tail;
             }
 
+            // Counted down under the same lock as TryRetire, so a worker can't retire and leave its
+            // segment behind just as the last other worker decides there's nothing left and stops.
+            _liveWorkers--;
             return null;
         }
     }
 
-    private async Task DownloadSegmentAsync(SegmentState segment, CancellationToken ct)
+    /// <summary>
+    /// Stops this connection and hands its segment back for the others, unless it's the last one left.
+    /// Used when the server limits connections, so the download carries on with fewer instead of failing.
+    /// </summary>
+    private bool TryRetire(SegmentState segment)
+    {
+        lock (_gate)
+        {
+            if (_liveWorkers <= 1)
+                return false;
+            _liveWorkers--;
+            _active.Remove(segment);
+            return true;
+        }
+    }
+
+    /// <returns>True when the segment is finished; false if this connection retired and handed it back.</returns>
+    private async Task<bool> DownloadSegmentAsync(SegmentState segment, CancellationToken ct)
     {
         int failures = 0;
         while (true)
@@ -280,7 +314,7 @@ internal sealed class DownloadRun
             lock (_gate)
             {
                 if (segment.Remaining <= 0)
-                    return;
+                    return true;
                 from = segment.NextOffset;
                 to = segment.End;
             }
@@ -297,13 +331,22 @@ internal sealed class DownloadRun
 
                 // Only consecutive failures without progress count towards giving up.
                 failures = progressed ? 1 : failures + 1;
-                if (failures > _options.MaxRetries)
+                bool exhausted = failures > _options.MaxRetries;
+
+                // 429 means "too many connections": retrying at full strength just gets refused again.
+                // Either way, while other connections are still working, drop this one rather than the download.
+                if ((exhausted || IsTooManyRequests(ex)) && TryRetire(segment))
+                    return false;
+                if (exhausted)
                     throw GiveUp(ex);
 
                 await Task.Delay(RetryDelay(failures, ex), ct).ConfigureAwait(false);
             }
         }
     }
+
+    private static bool IsTooManyRequests(Exception ex) =>
+        ex is DownloadException { StatusCode: (int)HttpStatusCode.TooManyRequests };
 
     private async Task FetchRangeAsync(SegmentState segment, long from, long to, CancellationToken ct)
     {

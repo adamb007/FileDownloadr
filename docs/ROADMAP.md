@@ -1,7 +1,7 @@
 # FileDownloadr roadmap
 
 ## Current status (2026-12-06)
-Phase 1 engine, CLI and automated tests are done: 142 xUnit tests pass (`dotnet test`, ~4 s) and the build has
+Phase 1 engine, CLI and automated tests are done: 145 xUnit tests pass (`dotnet test`, ~4 s) and the build has
 no warnings. **Next step: try real downloads with the CLI** against a range of servers, then start Phase 2.
 
 Test coverage (`tests/FileDownloadr.Core.Tests`):
@@ -16,12 +16,14 @@ Test coverage (`tests/FileDownloadr.Core.Tests`):
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `JsonFileStateStore`, `HttpRequests`,
   `ResourceProbe`, progress maths, option validation
 - Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
+- Connection limits: extra connections step aside on 429 or when out of retries; the last one keeps retrying
 
 ## Phase 1: Download engine
 - [x] Multi-connection downloads using HTTP range requests
 - [x] Dynamic segmentation (idle connections take over half of the largest remaining segment)
 - [x] Pause and resume, including after closing the app (progress saved to disk)
 - [x] Automatic retries with backoff for dropped connections, stalls and server errors (honours `Retry-After`)
+- [x] Adapts to servers that limit connections: on 429, or when a connection runs out of retries, it steps aside and the rest carry on
 - [x] Detects when the file changed on the server and restarts cleanly
 - [x] Single-connection fallback for servers without range support (or unknown size)
 - [x] File name from `Content-Disposition` / URL / content type, sanitised for Windows

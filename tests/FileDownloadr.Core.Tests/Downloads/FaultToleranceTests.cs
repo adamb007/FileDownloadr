@@ -58,6 +58,50 @@ public class FaultToleranceTests
     }
 
     [Fact]
+    public async Task ServerLimitingConnections_DownloadCarriesOnWithFewer()
+    {
+        var content = TestData.RandomBytes(Length);
+        using var h = new EngineHarness(content);
+        h.Server.MaxOpenDownloads = 2;
+        h.Server.ReadDelay = TimeSpan.FromMilliseconds(2); // Keep connections open long enough to overlap.
+
+        var result = await h.Engine.RunAsync(await h.CreateAsync(connections: 8));
+
+        Assert.Equal(DownloadStatus.Completed, result.Status);
+        Assert.Equal(content, await File.ReadAllBytesAsync(result.FinalPath!));
+        Assert.True(h.Server.TooManyRequestsRefusals > 0, "The server never had to refuse a connection.");
+        Assert.True(h.Server.PeakOpenDownloads <= 2);
+    }
+
+    [Fact]
+    public async Task ServerRefusingEveryConnection_LastConnectionStillRetriesThenGivesUp()
+    {
+        using var h = new EngineHarness(TestData.RandomBytes(Length), EngineHarness.FastOptions with { MaxRetries = 2 });
+        h.Server.FailAllDownloads(new Fault.Status(HttpStatusCode.TooManyRequests));
+
+        var result = await h.Engine.RunAsync(await h.CreateAsync(connections: 4));
+
+        Assert.Equal(DownloadStatus.Failed, result.Status);
+        Assert.Contains("429", result.Error);
+        // Three connections step aside after one refusal each; the last tries 1 + MaxRetries times.
+        Assert.Equal(3 + 3, h.Server.DownloadRequests.Count);
+    }
+
+    [Fact]
+    public async Task ConnectionsThatRunOutOfRetries_StepAsideInsteadOfFailingTheDownload()
+    {
+        var content = TestData.RandomBytes(Length);
+        using var h = new EngineHarness(content, EngineHarness.FastOptions with { MaxRetries = 1 });
+        // All four first attempts fail, then two retries fail: those two connections are out of retries.
+        h.Server.FailDownloads(6, new Fault.Status(HttpStatusCode.ServiceUnavailable));
+
+        var result = await h.Engine.RunAsync(await h.CreateAsync(connections: 4));
+
+        Assert.Equal(DownloadStatus.Completed, result.Status);
+        Assert.Equal(content, await File.ReadAllBytesAsync(result.FinalPath!));
+    }
+
+    [Fact]
     public async Task HonoursRetryAfter()
     {
         var content = TestData.RandomBytes(100_000);
