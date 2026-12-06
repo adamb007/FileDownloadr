@@ -7,12 +7,13 @@ const string Usage = """
     FileDownloadr command-line test tool
 
     Usage:
-      filedownloadr <url> [--output <folder>] [--connections <1-32>] [--name <file name>]
+      filedownloadr <url> [--output <folder>] [--connections <1-32>] [--name <file name>] [--limit <speed>]
       filedownloadr --list
       filedownloadr --cancel <url> [--output <folder>]
 
     Press Ctrl+C to pause. Run the same command again to resume.
     --cancel deletes an unfinished download's progress and partial file.
+    --limit caps the speed, e.g. 500K or 2M (bytes per second).
     """;
 
 if (!CliArgs.TryParse(args, out var options, out var error))
@@ -101,9 +102,12 @@ Console.WriteLine(state.SupportsRanges
     ? $"Resumable:   yes, up to {state.MaxConnections} connections"
     : "Resumable:   no (server doesn't support it), 1 connection");
 Console.WriteLine($"Saving to:   {state.DestinationDirectory}");
+if (options.SpeedLimit > 0)
+    Console.WriteLine($"Speed limit: {ConsoleProgress.FormatBytes(options.SpeedLimit)}/s");
 Console.WriteLine();
 
-var result = await engine.RunAsync(state, new ConsoleProgress(), cts.Token);
+engine.SpeedLimiter.BytesPerSecond = options.SpeedLimit;
+var result = await engine.RunAsync(state, new ConsoleProgress(), cancellationToken: cts.Token);
 Console.WriteLine();
 
 switch (result.Status)

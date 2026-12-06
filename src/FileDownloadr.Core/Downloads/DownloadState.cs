@@ -32,6 +32,12 @@ public sealed class DownloadState
 
     public int MaxConnections { get; set; } = DownloadRequest.DefaultConnections;
 
+    /// <summary>
+    /// Speed limit for this download alone, in bytes per second; 0 means unlimited. Applied by
+    /// <see cref="Queue.DownloadManager"/>, which keeps it across restarts.
+    /// </summary>
+    public long SpeedLimit { get; set; }
+
     /// <summary>Total size in bytes, or null when the server didn't say.</summary>
     public long? TotalLength { get; set; }
 

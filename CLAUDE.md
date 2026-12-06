@@ -39,7 +39,8 @@ The product is closed-source and sold commercially.
 
 ```
 src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
-  Downloads/              DownloadEngine, DownloadRun (one execution), segment planning, state/progress models
+  Downloads/              DownloadEngine, DownloadRun (one execution), segment planning, SpeedLimiter, state/progress models
+  Queue/                  DownloadManager: the queue (max simultaneous downloads, pause/resume/remove, events for the UI)
   Http/                   HttpClient setup, resource probing, request helpers
   Files/                  File-name resolution/sanitising, collision-free paths
   Storage/                IDownloadStateStore + JSON implementation (SQLite comes in Phase 2)
@@ -52,6 +53,11 @@ Key engine behaviour:
 - Segments are written in place into one preallocated `.part` file with `RandomAccess.WriteAsync`. When a worker runs out of work it splits the largest remaining segment in half (dynamic segmentation). Invariant: `BufferSize * 2 <= MinSegmentSize` so a split never lands inside an in-flight read.
 - Progress is persisted every `StateSaveInterval`: snapshot state first, then flush the file to disk, then save the snapshot, so saved progress never claims unwritten bytes.
 - Resume re-probes the server; a changed length/ETag/Last-Modified (or `200` to a ranged `If-Range` request) restarts the download once from scratch.
+- `DownloadManager`: `LoadAsync`, subscribe to events, then `Start()`. Closing it saves running downloads as
+  `Queued` so they carry on next time; a download still saved as `Downloading` means the app crashed, so it loads
+  as `Paused` with `WasInterrupted`. Events come on background threads: the UI must post them to its dispatcher,
+  never block on it.
+- Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 
 ## Conventions

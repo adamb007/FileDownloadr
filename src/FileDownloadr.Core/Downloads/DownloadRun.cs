@@ -15,6 +15,7 @@ internal sealed class DownloadRun
     private readonly DownloadEngineOptions _options;
     private readonly DownloadState _state;
     private readonly IProgress<DownloadProgress>? _progress;
+    private readonly SpeedLimiter? _downloadLimiter;
 
     // Guards _state.Segments, segment fields, _state.TotalLength, _active and _liveWorkers.
     private readonly Lock _gate = new();
@@ -27,12 +28,17 @@ internal sealed class DownloadRun
     private long _bytesThisRun;
     private int _activeConnections;
 
-    public DownloadRun(DownloadEngine engine, DownloadState state, IProgress<DownloadProgress>? progress)
+    public DownloadRun(
+        DownloadEngine engine,
+        DownloadState state,
+        IProgress<DownloadProgress>? progress,
+        SpeedLimiter? downloadLimiter)
     {
         _engine = engine;
         _options = engine.Options;
         _state = state;
         _progress = progress;
+        _downloadLimiter = downloadLimiter;
     }
 
     public async Task<DownloadResult> ExecuteAsync(CancellationToken ct)
@@ -471,7 +477,7 @@ internal sealed class DownloadRun
                     return; // Finished, or another connection took over the rest of this segment.
 
                 stall.CancelAfter(_options.StallTimeout);
-                int toRead = (int)Math.Min(_options.BufferSize, allowed);
+                int toRead = (int)Math.Min(ReadSize(), allowed);
                 int read = await body.ReadAsync(buffer.AsMemory(0, toRead), stall.Token).ConfigureAwait(false);
                 if (read == 0)
                 {
@@ -504,6 +510,14 @@ internal sealed class DownloadRun
 
                 if (toWrite < read)
                     return;
+
+                // Waiting for the speed limit isn't a stall, so the stall timer is off meanwhile
+                // (it's restarted before the next read).
+                if (IsSpeedLimited)
+                {
+                    stall.CancelAfter(Timeout.InfiniteTimeSpan);
+                    await ThrottleAsync(read, ct).ConfigureAwait(false);
+                }
             }
         }
         finally
@@ -511,6 +525,21 @@ internal sealed class DownloadRun
             Interlocked.Decrement(ref _activeConnections);
             ArrayPool<byte>.Shared.Return(buffer);
         }
+    }
+
+    private bool IsSpeedLimited => _engine.SpeedLimiter.BytesPerSecond > 0 || _downloadLimiter?.BytesPerSecond > 0;
+
+    private int ReadSize()
+    {
+        int size = _engine.SpeedLimiter.ReadSize(_options.BufferSize);
+        return _downloadLimiter is null ? size : Math.Min(size, _downloadLimiter.ReadSize(_options.BufferSize));
+    }
+
+    private async Task ThrottleAsync(int bytes, CancellationToken ct)
+    {
+        if (_downloadLimiter is not null)
+            await _downloadLimiter.WaitAsync(bytes, ct).ConfigureAwait(false);
+        await _engine.SpeedLimiter.WaitAsync(bytes, ct).ConfigureAwait(false);
     }
 
     private async Task CompleteAsync()

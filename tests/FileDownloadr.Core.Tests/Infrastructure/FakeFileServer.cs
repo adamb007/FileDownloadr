@@ -265,6 +265,8 @@ internal sealed class FakeFileServer : HttpMessageHandler
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            // Like a real network stream, even when data is already waiting.
+            cancellationToken.ThrowIfCancellationRequested();
             if (_fault is Fault.Stall)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
 

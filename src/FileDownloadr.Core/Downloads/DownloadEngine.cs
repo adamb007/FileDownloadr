@@ -31,6 +31,9 @@ public sealed class DownloadEngine
 
     public DownloadEngineOptions Options { get; }
 
+    /// <summary>The overall speed limit, shared by every download this engine runs. Unlimited by default.</summary>
+    public SpeedLimiter SpeedLimiter { get; } = new();
+
     internal HttpClient Http { get; }
 
     internal IDownloadStateStore Store { get; }
@@ -70,13 +73,17 @@ public sealed class DownloadEngine
     /// Starts or resumes a download and runs it to completion. Cancelling the token pauses the download
     /// (progress is saved and <see cref="DownloadStatus.Paused"/> is returned) rather than throwing.
     /// </summary>
+    /// <param name="speedLimiter">
+    /// An optional limit for this download alone, applied on top of the engine-wide <see cref="SpeedLimiter"/>.
+    /// </param>
     public Task<DownloadResult> RunAsync(
         DownloadState state,
         IProgress<DownloadProgress>? progress = null,
+        SpeedLimiter? speedLimiter = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return new DownloadRun(this, state, progress).ExecuteAsync(cancellationToken);
+        return new DownloadRun(this, state, progress, speedLimiter).ExecuteAsync(cancellationToken);
     }
 
     /// <summary>

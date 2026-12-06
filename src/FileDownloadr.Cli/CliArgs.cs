@@ -1,3 +1,4 @@
+using System.Globalization;
 using FileDownloadr.Core.Downloads;
 
 namespace FileDownloadr.Cli;
@@ -11,6 +12,9 @@ internal sealed class CliArgs
     public string? FileName { get; private set; }
 
     public int Connections { get; private set; } = DownloadRequest.DefaultConnections;
+
+    /// <summary>Speed limit in bytes per second; 0 means unlimited.</summary>
+    public long SpeedLimit { get; private set; }
 
     public bool List { get; private set; }
 
@@ -52,6 +56,11 @@ internal sealed class CliArgs
                         return Fail(out error, $"--connections must be between 1 and {DownloadRequest.MaxAllowedConnections}.");
                     result.Connections = connections;
                     break;
+                case "-l" or "--limit":
+                    if (!TryParseSpeed(Next(), out long limit))
+                        return Fail(out error, "--limit needs a speed such as 500K or 2M (bytes per second).");
+                    result.SpeedLimit = limit;
+                    break;
                 default:
                     if (result.Url is not null)
                         return Fail(out error, $"Unexpected argument: {arg}");
@@ -69,6 +78,35 @@ internal sealed class CliArgs
         if (!result.List && result.Url is null)
             return Fail(out error, args.Length == 0 ? null : "Please give a URL to download.");
 
+        return true;
+    }
+
+    /// <summary>
+    /// Parses a speed in bytes per second such as 500K, 2M or 1.5MB/s (K, M and G are powers of 1024).
+    /// </summary>
+    internal static bool TryParseSpeed(string? text, out long bytesPerSecond)
+    {
+        bytesPerSecond = 0;
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        text = text.Trim();
+        if (text.EndsWith("/s", StringComparison.OrdinalIgnoreCase))
+            text = text[..^2];
+        if (text.EndsWith('B') || text.EndsWith('b'))
+            text = text[..^1];
+
+        double multiplier = 1;
+        if (text.Length > 0 && char.ToUpperInvariant(text[^1]) is 'K' or 'M' or 'G')
+        {
+            multiplier = char.ToUpperInvariant(text[^1]) switch { 'K' => 1024d, 'M' => 1024d * 1024, _ => 1024d * 1024 * 1024 };
+            text = text[..^1];
+        }
+
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            || value <= 0 || value * multiplier >= long.MaxValue)
+            return false;
+        bytesPerSecond = Math.Max(1, (long)(value * multiplier));
         return true;
     }
 

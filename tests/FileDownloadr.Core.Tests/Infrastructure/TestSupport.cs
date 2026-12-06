@@ -55,6 +55,18 @@ internal static class Wait
     }
 }
 
+/// <summary>A clock that only moves when told to, for testing timing maths without waiting.</summary>
+internal sealed class ManualClock : TimeProvider
+{
+    private long _ticks = TimeSpan.FromHours(1).Ticks;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+    public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+}
+
 /// <summary>Records progress reports synchronously, unlike <see cref="Progress{T}"/>.</summary>
 internal sealed class ProgressLog : IProgress<DownloadProgress>
 {
@@ -127,19 +139,25 @@ internal sealed class EngineHarness : IDisposable
         return new DownloadEngine(client, OpenStore(), TempDirectory, options ?? Options);
     }
 
-    public Task<DownloadState> CreateAsync(
+    public DownloadRequest Request(
         string path = "file.bin",
         int connections = 4,
         string? fileName = null,
-        IReadOnlyDictionary<string, string>? headers = null) =>
-        Engine.CreateAsync(new DownloadRequest
+        IReadOnlyDictionary<string, string>? headers = null) => new()
         {
             Url = new Uri(BaseUrl + path),
             DestinationDirectory = DownloadDirectory,
             FileName = fileName,
             MaxConnections = connections,
             Headers = headers,
-        });
+        };
+
+    public Task<DownloadState> CreateAsync(
+        string path = "file.bin",
+        int connections = 4,
+        string? fileName = null,
+        IReadOnlyDictionary<string, string>? headers = null) =>
+        Engine.CreateAsync(Request(path, connections, fileName, headers));
 
     /// <summary>
     /// Runs the download slowly and pauses it once the server has sent <paramref name="afterBytes"/> bytes.
