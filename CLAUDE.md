@@ -43,8 +43,8 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
   Queue/                  DownloadManager: the queue (max simultaneous downloads, pause/resume/remove, events for the UI)
   Http/                   HttpClient setup, resource probing, request helpers
   Files/                  File-name resolution/sanitising, collision-free paths
-  Storage/                IDownloadStateStore + JSON implementation, JsonDownloadHistory (finished downloads),
-                          AppFolders (SQLite replaces the JSON files later in Phase 2)
+  Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
+                          downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
   ViewModels/             Main window, rows, Add Download and Settings; no Avalonia types, so testable without a UI
   Views/                  Windows (XAML) and WindowDialogs, the Avalonia implementation of Services/IDialogs
@@ -65,8 +65,13 @@ Key engine behaviour:
   as `Paused` with `WasInterrupted`. Events come on background threads: the UI must post them to its dispatcher,
   never block on it.
 - Finished downloads: the engine deletes their saved state; `DownloadManager` (given an `IDownloadHistory`) keeps
-  them in `history.json` so they stay listed after a restart. Removing or clearing them never deletes the files.
+  them in the history so they stay listed after a restart. Removing or clearing them never deletes the files.
   The CLI uses no history.
+- Storage: one SQLite file (`AppFolders.OpenDatabase()`). Each operation opens and closes its own connection (no
+  pooling, nothing to dispose), and operations on one file are taken one at a time in-process. SQLite errors surface
+  as `IOException`, which the engine and queue already tolerate. Schema changes go in `DownloadDatabase.MigrateAsync`,
+  bumping `SchemaVersion` (`PRAGMA user_version`); a database from a newer version is refused, a damaged one kept
+  aside as `.damaged`. The JSON files of earlier versions are imported once, when the database is created.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 

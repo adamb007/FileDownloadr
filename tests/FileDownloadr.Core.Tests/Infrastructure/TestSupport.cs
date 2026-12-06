@@ -126,15 +126,13 @@ internal sealed class EngineHarness : IDisposable
 
     public string TempDirectory => _root.Combine("temp");
 
-    public string StateDirectory => _root.Combine("state");
+    public string DatabasePath => _root.Combine("data", "downloads.db");
 
-    /// <summary>A fresh store over the same folder, as a restarted app would have.</summary>
-    public JsonFileStateStore OpenStore() => new(StateDirectory);
+    /// <summary>A fresh store over the same database, as a restarted app would have.</summary>
+    public IDownloadStateStore OpenStore() => new DownloadDatabase(DatabasePath).States;
 
-    public string HistoryPath => _root.Combine("history.json");
-
-    /// <summary>A fresh history over the same file, as a restarted app would have.</summary>
-    public JsonDownloadHistory OpenHistory() => new(HistoryPath);
+    /// <summary>A fresh history over the same database, as a restarted app would have.</summary>
+    public IDownloadHistory OpenHistory() => new DownloadDatabase(DatabasePath).History;
 
     /// <summary>A new engine with its own HttpClient and store, as a restarted app would have.</summary>
     public DownloadEngine CreateEngine(DownloadEngineOptions? options = null)

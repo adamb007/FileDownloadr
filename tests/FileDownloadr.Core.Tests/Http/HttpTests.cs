@@ -222,6 +222,6 @@ public class DownloadModelsTests
         var options = new DownloadEngineOptions { BufferSize = 64 * 1024, MinSegmentSize = 100 * 1024 };
 
         Assert.Throws<ArgumentException>(() =>
-            new DownloadEngine(http, new FileDownloadr.Core.Storage.JsonFileStateStore(dir.FullPath), dir.FullPath, options));
+            new DownloadEngine(http, new FileDownloadr.Core.Storage.DownloadDatabase(dir.Combine("downloads.db")).States, dir.FullPath, options));
     }
 }

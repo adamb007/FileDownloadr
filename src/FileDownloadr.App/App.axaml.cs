@@ -20,10 +20,11 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var http = DownloadHttpClient.Create();
-            var engine = new DownloadEngine(http, new JsonFileStateStore(AppFolders.State), AppFolders.Temp);
+            var database = AppFolders.OpenDatabase();
+            var engine = new DownloadEngine(http, database.States, AppFolders.Temp);
             var window = new MainWindow();
             var viewModel = new MainWindowViewModel(
-                engine, new JsonDownloadHistory(AppFolders.History), SettingsStore.Default, new WindowDialogs(window), action => Dispatcher.UIThread.Post(action));
+                engine, database.History, SettingsStore.Default, new WindowDialogs(window), action => Dispatcher.UIThread.Post(action));
 
             window.DataContext = viewModel;
             window.Opened += async (_, _) => await viewModel.LoadAsync();

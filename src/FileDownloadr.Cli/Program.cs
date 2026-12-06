@@ -24,7 +24,7 @@ if (!CliArgs.TryParse(args, out var options, out var error))
     return error is null ? 0 : 1;
 }
 
-var store = new JsonFileStateStore(AppFolders.State);
+var store = AppFolders.OpenDatabase().States;
 using var http = DownloadHttpClient.Create();
 var engine = new DownloadEngine(http, store, AppFolders.Temp);
 var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

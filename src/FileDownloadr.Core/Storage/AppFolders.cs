@@ -9,11 +9,8 @@ public static class AppFolders
     public static string Root { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FileDownloadr");
 
-    /// <summary>Saved progress of unfinished downloads.</summary>
-    public static string State => Path.Combine(Root, "State");
-
-    /// <summary>Finished downloads shown in the app's Completed list.</summary>
-    public static string History => Path.Combine(Root, "history.json");
+    /// <summary>Unfinished downloads and the finished ones listed in the app.</summary>
+    public static string Database => Path.Combine(Root, "downloads.db");
 
     /// <summary>Partial (<c>.part</c>) files.</summary>
     public static string Temp => Path.Combine(Root, "Temp");
@@ -21,4 +18,8 @@ public static class AppFolders
     /// <summary>The user's Downloads folder, the default place to save files.</summary>
     public static string DefaultDownloads =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+    /// <summary>The download database, bringing in the JSON files of earlier versions the first time.</summary>
+    public static DownloadDatabase OpenDatabase() =>
+        new(Database, new LegacyFiles(Path.Combine(Root, "State"), Path.Combine(Root, "history.json")));
 }

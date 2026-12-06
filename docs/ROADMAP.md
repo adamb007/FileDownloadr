@@ -4,9 +4,10 @@
 Phase 1 is complete. In Phase 2 the queue, speed limiter and the first versions of the desktop app are done: the
 Avalonia app (`src/FileDownloadr.App`) has Current and Completed tabs, Add Download and Settings dialogs,
 pause/resume/remove, overall and per-download speed limits (presets or any value), and the number of downloads at
-once in the status bar. Finished downloads are kept in `history.json` until removed. 250 tests pass
-(`dotnet test`: 192 engine, 58 app) and the build has no warnings. **Next step: try the app on real downloads**
-(`dotnet run --project src/FileDownloadr.App`), then SQLite storage, then the Windows features (tray, notifications).
+once in the status bar. Unfinished and finished downloads are kept in one SQLite database (`downloads.db`), which
+imports the JSON files of earlier versions the first time. 259 tests pass (`dotnet test`: 201 engine, 58 app) and the
+build has no warnings. **Next step: the Windows features** (tray icon, notifications, start with Windows, shut down
+when finished), behind interfaces so a macOS version can follow.
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -27,8 +28,12 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   pauses, file changed between sessions (ETag, Last-Modified, size, ranges dropped) or during a download
   (If-Range), deleted `.part` file, retries for drops/5xx/429/stalls, Retry-After, giving up after
   `MaxRetries` with `Failed` saved, permanent errors not retried, file naming and never overwriting
-- Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `JsonFileStateStore`, `JsonDownloadHistory`, `HttpRequests`,
-  `ResourceProbe`, progress maths, option validation
+- Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
+  validation
+- Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
+  skipped, history add/replace/remove, the file not held open, many saves at once from several objects, a damaged
+  file kept aside, a newer schema left alone, write failures reported as `IOException`, importing the old JSON files
+  once (unreadable ones left in place)
 - Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
 - Connection limits: extra connections step aside on 429 or when out of retries; the last one keeps retrying
 - Cancel (`RemoveAsync`): deletes the `.part` file and saved progress, refuses while the file is in use, and never
@@ -58,7 +63,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 
 ## Phase 2: Queue and desktop app (Avalonia)
 - [x] Avalonia UI app: download list, add-download dialog, progress, pause/resume/remove, settings, light/dark theme
-- [x] Current and Completed tabs; finished downloads stay listed after a restart (`history.json`) until removed or cleared
+- [x] Current and Completed tabs; finished downloads stay listed after a restart until removed or cleared
 - [x] Queue with a maximum number of simultaneous downloads (`DownloadManager`; downloads carry on after closing the app)
 - [x] On startup, show downloads still saved as `Downloading` (the app crashed or was killed) as interrupted, ready to resume
 - [x] Speed limiter (global and per download, presets or a custom value, changeable while downloading; CLI `--limit`)
@@ -68,7 +73,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [ ] Download list: sortable and resizable columns, selecting several downloads at once
 - [ ] Category rules: sort by file type into subfolders (user-editable; can be switched off)
 - [ ] Name-clash preference: rename / overwrite / ask
-- [ ] SQLite storage for queue and history (replacing the JSON state files and `history.json`)
+- [x] SQLite storage for queue and history (`downloads.db`, replacing the JSON state files and `history.json`, which are imported once)
 - [ ] Windows features behind interfaces: tray icon, notifications, start with Windows, shut down when finished
 
 ## Phase 3: Stream downloads
