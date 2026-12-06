@@ -1,0 +1,62 @@
+# FileDownloadr
+
+A commercial, single-user download manager (similar in scope to Internet Download Manager), written in C# on .NET 10.
+Windows is the first release target; the code must stay portable so a macOS (and possibly Linux) port is cheap later.
+
+Phases and the TODO list live in [docs/ROADMAP.md](docs/ROADMAP.md). Keep it updated when work is completed.
+
+## Non-negotiable rule 1: never bypass DRM
+
+FileDownloadr must never circumvent technical protection measures. This is a legal requirement (UK CDPA s.296ZA, US DMCA §1201, EU InfoSoc Art. 6) and a product decision. It overrides any feature request.
+
+- **Detect and refuse, failing closed.** Before any stream download starts, it must pass a single content-protection check. If protection is detected *or the result is uncertain*, the download is refused with a clear message ("This stream is DRM-protected and can't be downloaded"). There is no override, setting, flag or hidden option.
+- **Allowed:** unencrypted HLS/DASH, and HLS `METHOD=AES-128` where `KEYFORMAT` is absent or `identity` (standard transport encryption with a key served openly by the same site).
+- **Blocked:** HLS `SAMPLE-AES`, `SAMPLE-AES-CTR`, any non-`identity` `KEYFORMAT` (FairPlay `com.apple.streamingkeydelivery`, Widevine, PlayReady), `#EXT-X-SESSION-KEY` with those; any DASH `<ContentProtection>` element; any MP4 init segment containing `pssh`, `tenc`, `sinf`, `encv` or `enca` boxes (checked again in the muxer as defence in depth).
+- **Never build:** CDM integration (Widevine/PlayReady/FairPlay), licence-server requests, key extraction, manual key entry fields, or importing keys from files or other tools.
+- Every detection rule must have a test using a sample protected manifest or init segment, so the check cannot silently regress.
+- If a requested feature would weaken this, refuse and explain why.
+
+## Non-negotiable rule 2: least reprocessing
+
+Downloaded streams are **remuxed, never re-encoded**. Output keeps the source's exact resolution, bitrate and quality. The container follows the codecs:
+
+| Codecs | Container |
+|---|---|
+| H.264 / H.265 / AV1 video + AAC / MP3 / AC-3 / E-AC-3 audio | `.mp4` (default) |
+| VP8 / VP9 / AV1 video + Opus / Vorbis audio | `.webm` |
+| Anything that fits neither | `.mkv` |
+
+When the same quality is offered in several codec families, prefer the MP4-compatible one. Plain file downloads are saved untouched. MP4 and WebM muxing are built into the app in pure C#; ffmpeg is only an optional, later add-on.
+
+## Dependency licensing
+
+The product is closed-source and sold commercially.
+- Allowed: MIT, BSD, Apache-2.0, MS-PL, Unlicense and similar permissive licences.
+- LGPL: only as a separate process or separately replaceable binary (e.g. the optional ffmpeg add-on), never statically linked or merged into our assemblies.
+- **Never** add GPL/AGPL dependencies. Check the licence before adding any NuGet package.
+
+## Architecture
+
+```
+src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
+  Downloads/              DownloadEngine, DownloadRun (one execution), segment planning, state/progress models
+  Http/                   HttpClient setup, resource probing, request helpers
+  Files/                  File-name resolution/sanitising, collision-free paths
+  Storage/                IDownloadStateStore + JSON implementation (SQLite comes in Phase 2)
+src/FileDownloadr.Cli     Command-line harness for exercising the engine
+tests/FileDownloadr.Core.Tests   xUnit tests; FakeFileServer simulates HTTP servers (ranges, faults, slowness)
+```
+
+Key engine behaviour:
+- Probes with `GET` + `Range: bytes=0-0` (HEAD is unreliable). `206` with a total length means multi-connection; anything else falls back to a single non-resumable stream.
+- Segments are written in place into one preallocated `.part` file with `RandomAccess.WriteAsync`. When a worker runs out of work it splits the largest remaining segment in half (dynamic segmentation). Invariant: `BufferSize * 2 <= MinSegmentSize` so a split never lands inside an in-flight read.
+- Progress is persisted every `StateSaveInterval`: snapshot state first, then flush the file to disk, then save the snapshot, so saved progress never claims unwritten bytes.
+- Resume re-probes the server; a changed length/ETag/Last-Modified (or `200` to a ranged `If-Range` request) restarts the download once from scratch.
+- Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
+
+## Conventions
+
+- Windows-first but portable: OS-specific features (tray, notifications, registry, native messaging host registration, start with Windows, shutdown when finished) go behind interfaces with only Windows implementations for now. No hard-coded `C:\` paths or `\` separators; use `Path` and `Environment.GetFolderPath`.
+- Core library code uses `ConfigureAwait(false)` (the Avalonia UI will have a synchronisation context).
+- Warnings are errors (`Directory.Build.props`). Keep the build clean.
+- Build: `dotnet build`. Test: `dotnet test`. Try a real download: `dotnet run --project src/FileDownloadr.Cli -- <url>`.

@@ -1,0 +1,85 @@
+namespace FileDownloadr.Core.Downloads;
+
+public sealed record DownloadRequest
+{
+    public const int DefaultConnections = 8;
+    public const int MaxAllowedConnections = 32;
+
+    public required Uri Url { get; init; }
+
+    public required string DestinationDirectory { get; init; }
+
+    /// <summary>Optional file name; otherwise taken from the server response or URL.</summary>
+    public string? FileName { get; init; }
+
+    public int MaxConnections { get; init; } = DefaultConnections;
+
+    /// <summary>Extra request headers such as Cookie, Referer or User-Agent.</summary>
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
+}
+
+public readonly record struct DownloadProgress(
+    Guid DownloadId,
+    long DownloadedBytes,
+    long? TotalBytes,
+    double BytesPerSecond,
+    int ActiveConnections)
+{
+    public double? Fraction =>
+        TotalBytes is long total && total > 0 ? Math.Min(1.0, (double)DownloadedBytes / total) : null;
+
+    public TimeSpan? EstimatedTimeRemaining =>
+        TotalBytes is long total && BytesPerSecond >= 1
+            ? TimeSpan.FromSeconds(Math.Max(0, total - DownloadedBytes) / BytesPerSecond)
+            : null;
+}
+
+public sealed record DownloadResult(Guid DownloadId, DownloadStatus Status, string? FinalPath, string? Error);
+
+public sealed record DownloadEngineOptions
+{
+    /// <summary>Segments are never split below this size.</summary>
+    public long MinSegmentSize { get; init; } = 1024 * 1024;
+
+    public int BufferSize { get; init; } = 64 * 1024;
+
+    /// <summary>Consecutive failures without progress before a segment gives up.</summary>
+    public int MaxRetries { get; init; } = 5;
+
+    public TimeSpan RetryBaseDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    public TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>A connection that receives no data for this long is dropped and retried.</summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    public TimeSpan StateSaveInterval { get; init; } = TimeSpan.FromSeconds(2);
+
+    public TimeSpan ProgressInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    internal void Validate()
+    {
+        if (BufferSize <= 0)
+            throw new ArgumentException("BufferSize must be positive.");
+        // A split always leaves at least MinSegmentSize/2 ahead of the reader, so an in-flight
+        // read of BufferSize bytes can never cross into the new segment.
+        if (BufferSize * 2L > MinSegmentSize)
+            throw new ArgumentException("MinSegmentSize must be at least twice BufferSize.");
+        if (MaxRetries < 0)
+            throw new ArgumentException("MaxRetries cannot be negative.");
+    }
+}
+
+public class DownloadException(string message, Exception? innerException = null, bool isTransient = false)
+    : Exception(message, innerException)
+{
+    /// <summary>True when retrying the same request may succeed.</summary>
+    public bool IsTransient { get; } = isTransient;
+
+    public int? StatusCode { get; init; }
+
+    public TimeSpan? RetryAfter { get; init; }
+}
+
+/// <summary>The file on the server no longer matches the partially downloaded data.</summary>
+public sealed class ResourceChangedException(string message) : DownloadException(message);
