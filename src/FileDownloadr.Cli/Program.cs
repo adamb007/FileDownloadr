@@ -24,10 +24,9 @@ if (!CliArgs.TryParse(args, out var options, out var error))
     return error is null ? 0 : 1;
 }
 
-string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FileDownloadr");
-var store = new JsonFileStateStore(Path.Combine(appData, "State"));
+var store = new JsonFileStateStore(AppFolders.State);
 using var http = DownloadHttpClient.Create();
-var engine = new DownloadEngine(http, store, Path.Combine(appData, "Temp"));
+var engine = new DownloadEngine(http, store, AppFolders.Temp);
 var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
 if (options.List)
@@ -58,7 +57,7 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 string outputDirectory = Path.GetFullPath(options.OutputDirectory
-    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
+    ?? AppFolders.DefaultDownloads);
 
 DownloadState state;
 try

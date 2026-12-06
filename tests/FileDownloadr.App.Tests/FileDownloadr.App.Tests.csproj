@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- xunit v3 because Avalonia's headless test runner needs it (Apache-2.0 / MIT). -->
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The fake HTTP server and harness from the engine tests. -->
+    <Compile Include="..\FileDownloadr.Core.Tests\Infrastructure\FakeFileServer.cs" Link="Infrastructure\FakeFileServer.cs" />
+    <Compile Include="..\FileDownloadr.Core.Tests\Infrastructure\TestSupport.cs" Link="Infrastructure\TestSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FileDownloadr.App\FileDownloadr.App.csproj" />
+  </ItemGroup>
+
+</Project>

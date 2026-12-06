@@ -1,9 +1,11 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/FileDownloadr.App/FileDownloadr.App.csproj" />
     <Project Path="src/FileDownloadr.Cli/FileDownloadr.Cli.csproj" />
     <Project Path="src/FileDownloadr.Core/FileDownloadr.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/FileDownloadr.App.Tests/FileDownloadr.App.Tests.csproj" />
     <Project Path="tests/FileDownloadr.Core.Tests/FileDownloadr.Core.Tests.csproj" />
   </Folder>
 </Solution>

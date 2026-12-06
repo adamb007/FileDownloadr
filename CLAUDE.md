@@ -43,9 +43,15 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
   Queue/                  DownloadManager: the queue (max simultaneous downloads, pause/resume/remove, events for the UI)
   Http/                   HttpClient setup, resource probing, request helpers
   Files/                  File-name resolution/sanitising, collision-free paths
-  Storage/                IDownloadStateStore + JSON implementation (SQLite comes in Phase 2)
+  Storage/                IDownloadStateStore + JSON implementation (SQLite comes in Phase 2), AppFolders
+src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
+  ViewModels/             Main window, rows, Add Download and Settings; no Avalonia types, so testable without a UI
+  Views/                  Windows (XAML) and WindowDialogs, the Avalonia implementation of Services/IDialogs
+  Services/               Settings (settings.json), formatting, IDialogs
 src/FileDownloadr.Cli     Command-line harness for exercising the engine
-tests/FileDownloadr.Core.Tests   xUnit tests; FakeFileServer simulates HTTP servers (ranges, faults, slowness)
+tests/FileDownloadr.Core.Tests   xUnit v2 tests; FakeFileServer simulates HTTP servers (ranges, faults, slowness)
+tests/FileDownloadr.App.Tests    xUnit v3 + Avalonia.Headless: view models over the fake server, and windows rendered
+                                 to screenshots (bin/Debug/net10.0/screenshots) to check the layout
 ```
 
 Key engine behaviour:
@@ -65,4 +71,7 @@ Key engine behaviour:
 - Windows-first but portable: OS-specific features (tray, notifications, registry, native messaging host registration, start with Windows, shutdown when finished) go behind interfaces with only Windows implementations for now. No hard-coded `C:\` paths or `\` separators; use `Path` and `Environment.GetFolderPath`.
 - Core library code uses `ConfigureAwait(false)` (the Avalonia UI will have a synchronisation context).
 - Warnings are errors (`Directory.Build.props`). Keep the build clean.
-- Build: `dotnet build`. Test: `dotnet test`. Try a real download: `dotnet run --project src/FileDownloadr.Cli -- <url>`.
+- Build: `dotnet build`. Test: `dotnet test`. Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
+  the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>`. The app and the CLI share their data folder.
+- App: view models talk to windows, the clipboard and the file manager only through `IDialogs`. After changing a
+  window, run the app tests and look at the screenshots in light and dark mode. Only one copy of the app runs at a time.

@@ -1,0 +1,74 @@
+using System.Text.Json;
+using FileDownloadr.Core.Downloads;
+using FileDownloadr.Core.Queue;
+using FileDownloadr.Core.Storage;
+
+namespace FileDownloadr.App.Services;
+
+/// <summary>The user's preferences.</summary>
+public sealed record AppSettings
+{
+    public string DownloadFolder { get; init; } = AppFolders.DefaultDownloads;
+
+    /// <summary>Connections for each new download.</summary>
+    public int Connections { get; init; } = DownloadRequest.DefaultConnections;
+
+    public int MaxConcurrentDownloads { get; init; } = DownloadManager.DefaultMaxConcurrentDownloads;
+
+    /// <summary>Overall speed limit in bytes per second; 0 means unlimited.</summary>
+    public long SpeedLimit { get; init; }
+
+    /// <summary>Corrects values a hand-edited or older settings file may have got wrong.</summary>
+    public AppSettings Normalised() => this with
+    {
+        DownloadFolder = string.IsNullOrWhiteSpace(DownloadFolder) ? AppFolders.DefaultDownloads : DownloadFolder,
+        Connections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
+        MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, SettingsLimits.MaxConcurrentDownloads),
+        SpeedLimit = Math.Max(0, SpeedLimit),
+    };
+}
+
+public static class SettingsLimits
+{
+    public const int MaxConcurrentDownloads = 20;
+}
+
+/// <summary>Reads and writes <see cref="AppSettings"/> as a JSON file.</summary>
+public sealed class SettingsStore(string path)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    public static SettingsStore Default { get; } = new(Path.Combine(AppFolders.Root, "settings.json"));
+
+    /// <summary>Loads the settings, or the defaults if there's no usable file.</summary>
+    public AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                using var stream = File.OpenRead(path);
+                if (JsonSerializer.Deserialize<AppSettings>(stream, JsonOptions) is { } settings)
+                    return settings.Normalised();
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // Fall back to the defaults rather than failing to start.
+        }
+
+        return new AppSettings();
+    }
+
+    public void Save(AppSettings settings)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        string temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(settings, JsonOptions));
+        File.Move(temp, path, overwrite: true);
+    }
+}

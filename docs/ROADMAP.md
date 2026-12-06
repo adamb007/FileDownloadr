@@ -1,12 +1,20 @@
 # FileDownloadr roadmap
 
 ## Current status (2026-12-06)
-Phase 1 is complete and Phase 2 has started. The queue (`DownloadManager`) and speed limiter (`SpeedLimiter`) are
-built in Core with tests: 185 xUnit tests pass (`dotnet test`, ~6 s) and the build has no warnings. The CLI has
-`--limit` for trying the limiter on real downloads. **Next step: the Avalonia app** (download list, add-download
-dialog, pause/resume/remove, speed limits), built on `DownloadManager`.
+Phase 1 is complete. In Phase 2 the queue, speed limiter and a first version of the desktop app are done: the
+Avalonia app (`src/FileDownloadr.App`) has the download list, Add Download and Settings dialogs, pause/resume/remove,
+and overall and per-download speed limits. 224 tests pass (`dotnet test`: 185 engine, 39 app) and the build has no
+warnings. **Next step: try the app on real downloads** (`dotnet run --project src/FileDownloadr.App`), then
+SQLite storage so finished downloads stay in the list, then the Windows features (tray, notifications).
 
-Test coverage (`tests/FileDownloadr.Core.Tests`):
+App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
+- View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
+  errors shown in the dialog, crash-interrupted downloads, pause/resume buttons following the selection, remove
+  asking first only for unfinished downloads, opening files, speed limits, settings saved or cancelled, closing
+- The real windows rendered headless with Skia, checking what they show and saving light and dark screenshots
+  to `bin/Debug/net10.0/screenshots`
+
+Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - `FakeFileServer` (`HttpMessageHandler`): ranges, ETag/Last-Modified/If-Range, optional Content-Length,
   Content-Disposition, slow reads, injected status codes with Retry-After, stalls, dropped connections,
   replacing the file mid-download, and a count of body bytes served
@@ -44,11 +52,13 @@ Test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Automated tests
 
 ## Phase 2: Queue and desktop app (Avalonia)
-- [ ] Avalonia UI app: download list, add-download dialog, progress, pause/resume/cancel
+- [x] Avalonia UI app: download list, add-download dialog, progress, pause/resume/remove, settings, light/dark theme
 - [x] Queue with a maximum number of simultaneous downloads (`DownloadManager`; downloads carry on after closing the app)
 - [x] On startup, show downloads still saved as `Downloading` (the app crashed or was killed) as interrupted, ready to resume
 - [x] Speed limiter (global and per download, changeable while downloading; CLI `--limit`)
-- [ ] Default download folder and per-download override
+- [x] Default download folder and per-download override
+- [ ] Starting a second copy brings the running window to the front (and passes on any link); for now it just exits
+- [ ] Download list: sortable and resizable columns, selecting several downloads at once
 - [ ] Category rules: sort by file type into subfolders (user-editable; can be switched off)
 - [ ] Name-clash preference: rename / overwrite / ask
 - [ ] SQLite storage for queue and history (finished downloads currently drop off the list when the app restarts)
@@ -72,6 +82,7 @@ Test coverage (`tests/FileDownloadr.Core.Tests`):
 - [ ] Payment provider integration (Paddle / Lemon Squeezy / FastSpring)
 
 ## Phase 5: Release
+- [ ] App icon and branding
 - [ ] Code signing (Azure Trusted Signing)
 - [ ] Windows installer (MSIX and/or Inno Setup), winget
 - [ ] Auto-update
