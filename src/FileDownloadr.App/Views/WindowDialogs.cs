@@ -40,4 +40,25 @@ internal sealed class WindowDialogs(Window owner) : IDialogs
     public Task<bool> OpenFileAsync(string path) => owner.Launcher.LaunchFileInfoAsync(new FileInfo(path));
 
     public Task<bool> OpenFolderAsync(string path) => owner.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
+
+    public bool IsAppInFront => owner.IsVisible && owner.IsActive && owner.WindowState != WindowState.Minimized;
+
+    public void ShowMainWindow()
+    {
+        owner.Show();
+        if (owner.WindowState == WindowState.Minimized)
+            owner.WindowState = WindowState.Normal;
+        owner.Activate();
+    }
+
+    /// <summary>Not owned by the main window, which may be hidden: on its own, on top of everything.</summary>
+    public Task<bool> ShowCountdownAsync(CountdownViewModel viewModel)
+    {
+        var done = new TaskCompletionSource<bool>();
+        var window = new CountdownWindow { DataContext = viewModel };
+        window.Closed += (_, _) => done.TrySetResult(window.GoAhead);
+        window.Show();
+        window.Activate();
+        return done.Task;
+    }
 }

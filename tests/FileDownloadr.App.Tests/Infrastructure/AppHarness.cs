@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Headless;
+using FileDownloadr.App.Platform;
 using FileDownloadr.App.Services;
 using FileDownloadr.App.ViewModels;
 using FileDownloadr.Core.Tests.Infrastructure;
@@ -99,6 +100,24 @@ internal sealed class FakeDialogs : IDialogs
         OpenedFolders.Add(path);
         return Task.FromResult(true);
     }
+
+    /// <summary>Whether the main window is showing and active; notifications are only for when it isn't.</summary>
+    public bool IsAppInFront { get; set; }
+
+    public int MainWindowShown { get; private set; }
+
+    public void ShowMainWindow() => MainWindowShown++;
+
+    /// <summary>What the user does when the countdown shows. By default they let it run out.</summary>
+    public Func<CountdownViewModel, bool> OnCountdown { get; set; } = _ => true;
+
+    public List<CountdownViewModel> Countdowns { get; } = [];
+
+    public Task<bool> ShowCountdownAsync(CountdownViewModel viewModel)
+    {
+        Countdowns.Add(viewModel);
+        return Task.FromResult(OnCountdown(viewModel));
+    }
 }
 
 /// <summary>A main window view model over a fake server, with its own settings file and download folder.</summary>
@@ -121,8 +140,10 @@ internal sealed class AppHarness : IDisposable
 
     public UiQueue Ui { get; } = new();
 
+    public FakePlatform Platform { get; } = new();
+
     public MainWindowViewModel CreateViewModel(Action<Action>? postToUi = null) =>
-        new(Engine.Engine, Engine.OpenHistory(), new SettingsStore(SettingsPath), Dialogs, postToUi ?? Ui.Post);
+        new(Engine.Engine, Engine.OpenHistory(), new SettingsStore(SettingsPath), Dialogs, Platform.Services, postToUi ?? Ui.Post);
 
     public async Task<MainWindowViewModel> LoadViewModelAsync()
     {
@@ -140,4 +161,40 @@ internal sealed class AppHarness : IDisposable
     };
 
     public void Dispose() => Engine.Dispose();
+}
+
+/// <summary>Records notifications, starting with the system, and sleep or shut down, instead of doing them.</summary>
+internal sealed class FakePlatform : INotifications, IStartWithSystem, IPowerActions
+{
+    public FakePlatform() => Services = new PlatformServices(this, this, this);
+
+    public PlatformServices Services { get; }
+
+    public List<AppNotification> Notifications { get; } = [];
+
+    public bool IsSupported { get; set; } = true;
+
+    public bool IsEnabled { get; set; }
+
+    /// <summary>Thrown by <see cref="SetEnabled"/>, as when the setting can't be written.</summary>
+    public Exception? SetEnabledFails { get; set; }
+
+    public bool CanSleep { get; set; } = true;
+
+    public bool CanShutDown { get; set; } = true;
+
+    public List<string> PowerActions { get; } = [];
+
+    public void Show(AppNotification notification) => Notifications.Add(notification);
+
+    public void SetEnabled(bool enabled)
+    {
+        if (SetEnabledFails is { } failure)
+            throw failure;
+        IsEnabled = enabled;
+    }
+
+    public void Sleep() => PowerActions.Add("sleep");
+
+    public void ShutDown() => PowerActions.Add("shut down");
 }

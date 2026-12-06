@@ -2,7 +2,10 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- On Windows, the Windows 10 build of .NET, for notifications (Platform/Windows); plain .NET elsewhere. -->
     <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(OS)' == 'Windows_NT'">net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion Condition="'$(OS)' == 'Windows_NT'">10.0.17763.0</SupportedOSPlatformVersion>
     <AssemblyName>FileDownloadr</AssemblyName>
     <RootNamespace>FileDownloadr.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>

@@ -39,6 +39,29 @@
                 <NumericUpDown Grid.Row="2" Grid.Column="2" Value="{Binding MaxConcurrentDownloads}" Minimum="1"
                                Maximum="{Binding MaxSimultaneous}" Increment="1" FormatString="0" Width="130" />
             </Grid>
+
+            <Border Height="1" Background="{StaticResource DividerBrush}" />
+
+            <StackPanel Spacing="10">
+                <CheckBox x:Name="CloseToTrayBox" IsChecked="{Binding CloseToTray}">
+                    <StackPanel>
+                        <TextBlock Text="Keep running in the notification area when the window is closed" TextWrapping="Wrap" />
+                        <TextBlock Classes="secondary" Text="Downloads carry on. Right-click the icon to exit." />
+                    </StackPanel>
+                </CheckBox>
+                <CheckBox x:Name="NotificationsBox" IsChecked="{Binding ShowNotifications}" IsVisible="{Binding CanShowNotifications}">
+                    <StackPanel>
+                        <TextBlock Text="Show a notification when a download finishes or fails" TextWrapping="Wrap" />
+                        <TextBlock Classes="secondary" Text="Only while FileDownloadr isn't the window you're using." />
+                    </StackPanel>
+                </CheckBox>
+                <CheckBox x:Name="StartWithSystemBox" IsChecked="{Binding StartWithSystem}" IsVisible="{Binding CanStartWithSystem}">
+                    <StackPanel>
+                        <TextBlock Text="Start FileDownloadr when I sign in" TextWrapping="Wrap" />
+                        <TextBlock Classes="secondary" Text="It starts in the notification area and carries on with queued downloads." />
+                    </StackPanel>
+                </CheckBox>
+            </StackPanel>
         </StackPanel>
     </DockPanel>
 </Window>

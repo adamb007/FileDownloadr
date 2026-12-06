@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:FileDownloadr.App.ViewModels"
+        x:Class="FileDownloadr.App.Views.CountdownWindow"
+        x:DataType="vm:CountdownViewModel"
+        Title="{Binding Title}"
+        Width="440" SizeToContent="Height" CanResize="False" Topmost="True"
+        WindowStartupLocation="CenterScreen">
+
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
+            <!-- Both buttons as wide as the wider one ("Shut down now"). -->
+            <Grid HorizontalAlignment="Right" Grid.IsSharedSizeScope="True">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="GoAheadButton" HorizontalAlignment="Stretch" Content="{Binding ActionText}" Click="OnGoAhead" />
+                <Button x:Name="CancelButton" Grid.Column="2" HorizontalAlignment="Stretch" Classes="accent" Content="Cancel"
+                        Click="OnCancel" IsCancel="True" IsDefault="True" />
+            </Grid>
+        </Border>
+
+        <StackPanel Margin="24,22,24,26" Spacing="14">
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock x:Name="MessageText" Text="{Binding Message}" TextWrapping="Wrap" />
+            <ProgressBar Maximum="{Binding TotalSeconds}" Value="{Binding SecondsLeft}" />
+        </StackPanel>
+    </DockPanel>
+</Window>

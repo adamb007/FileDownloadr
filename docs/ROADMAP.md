@@ -5,9 +5,11 @@ Phase 1 is complete. In Phase 2 the queue, speed limiter and the first versions 
 Avalonia app (`src/FileDownloadr.App`) has Current and Completed tabs, Add Download and Settings dialogs,
 pause/resume/remove, overall and per-download speed limits (presets or any value), and the number of downloads at
 once in the status bar. Unfinished and finished downloads are kept in one SQLite database (`downloads.db`), which
-imports the JSON files of earlier versions the first time. 259 tests pass (`dotnet test`: 201 engine, 58 app) and the
-build has no warnings. **Next step: the Windows features** (tray icon, notifications, start with Windows, shut down
-when finished), behind interfaces so a macOS version can follow.
+imports the JSON files of earlier versions the first time. The app lives in the notification area (closing the window
+hides it), shows Windows notifications when downloads finish or fail, can start when the user signs in, can sleep or
+shut down once everything has finished, and a second copy hands its link to the first. 286 tests pass (`dotnet test`:
+201 engine, 85 app) and the build has no warnings. **Next step: the rest of Phase 2**: sortable and resizable columns
+and selecting several downloads, then category rules and the name-clash preference.
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -15,9 +17,16 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   asking first only for unfinished downloads, opening files, finished downloads moving to the Completed tab and
   staying there after a restart, clearing that list, overall and per-download speed limits (presets, custom values,
   cancelling), downloads at once, settings saved or cancelled, closing
+- Working in the background: notifications for finished and failed downloads (not while the window is in front or
+  when switched off; their buttons open the file, the folder or try again), sleep/shut down once after the last
+  download (countdown, cancelling, waiting for downloads, only what the computer supports), the tray hint shown once,
+  the tray tooltip, starting at sign-in (and explaining failures), links from a second copy
+- Platform pieces: command-line arguments, the single-instance pipe (a second copy refused and its arguments passed
+  on), the toast XML (escaped) and click routing, and the Windows `Run` value (in a test key of its own)
 - The real windows rendered headless with Skia, checking what they show (both tabs, the drop-down menus and the
-  right-click speed limit menu, dialog buttons the same size with centred text) and saving light and dark
-  screenshots to `bin/<Debug|Release>/net10.0/screenshots`
+  right-click speed limit menu, the When done menu, Settings with and without the system options, the shut-down
+  countdown, the app icon, dialog buttons the same size with centred text) and saving light and dark screenshots to
+  `bin/<Debug|Release>/net10.0-windows10.0.19041.0/screenshots`
 
 Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - `FakeFileServer` (`HttpMessageHandler`): ranges, ETag/Last-Modified/If-Range, optional Content-Length,
@@ -69,12 +78,15 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Speed limiter (global and per download, presets or a custom value, changeable while downloading; CLI `--limit`)
 - [x] Number of downloads at once, from the status bar or Settings (1-10)
 - [x] Default download folder and per-download override
-- [ ] Starting a second copy brings the running window to the front (and passes on any link); for now it just exits
+- [x] Starting a second copy brings the running window to the front and passes on any link (named pipe, per user)
 - [ ] Download list: sortable and resizable columns, selecting several downloads at once
 - [ ] Category rules: sort by file type into subfolders (user-editable; can be switched off)
 - [ ] Name-clash preference: rename / overwrite / ask
 - [x] SQLite storage for queue and history (`downloads.db`, replacing the JSON state files and `history.json`, which are imported once)
-- [ ] Windows features behind interfaces: tray icon, notifications, start with Windows, shut down when finished
+- [x] Notification-area icon (open, add, pause/resume all, when done, exit); closing the window keeps the app running
+- [x] Windows features behind interfaces: notifications (finished/failed, with Open, Show in folder, Try again), start
+      with Windows (in the notification area), sleep or shut down when downloads finish (with a 60-second countdown)
+- [ ] Clicking a notification after the app has closed (needs a COM activator, best done with the installer)
 
 ## Phase 3: Stream downloads
 - [ ] Content-protection check (see CLAUDE.md, rule 1), with tests, built **before** any stream download code
@@ -96,7 +108,8 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 ## Phase 5: Release
 - [ ] App icon and branding
 - [ ] Code signing (Azure Trusted Signing)
-- [ ] Windows installer (MSIX and/or Inno Setup), winget
+- [ ] Windows installer (MSIX and/or Inno Setup), winget; uninstalling removes the `Run` value and the
+      `AppUserModelId\FileDownloadr` key the app creates
 - [ ] Auto-update
 
 ## TODO (later)

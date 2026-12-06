@@ -33,6 +33,7 @@ public class WindowRenderingTests
             vm.OnAddedOrChanged(item);
         vm.SelectedCurrent = vm.CurrentDownloads[0];
         await vm.SetOverallSpeedLimitAsync(5 * 1024 * 1024);
+        vm.SetWhenDone(WhenDone.ShutDown);
 
         var window = new MainWindow { DataContext = vm, Width = 1100, Height = 560 };
         window.Show();
@@ -52,7 +53,14 @@ public class WindowRenderingTests
         Assert.Contains("Limit " + Services.Format.Speed(1024 * 1024), texts);
         Assert.Contains("5 MB/s", texts);
         Assert.Contains("3 at a time", texts);
+        Assert.Contains("When done:", texts);
+        Assert.Contains("Shut down", texts);
         Assert.Contains("Pause all", texts);
+
+        // What happens when everything has finished, with the choice ticked.
+        Assert.Equal(["Do nothing", "Sleep", "Shut down"], CaptureMenu(window.FindControl<DropDownButton>("WhenDoneButton")!, "menu-when-done"));
+        Assert.Equal(["Shut down"], Ticked(vm.WhenDoneChoices));
+        vm.SetWhenDone(WhenDone.Nothing);
 
         // The overall speed limit menu, with the current limit ticked.
         var menuTexts = CaptureMenu(window.FindControl<DropDownButton>("OverallSpeedLimitButton")!, "menu-speed-limit");
@@ -133,15 +141,91 @@ public class WindowRenderingTests
     [AvaloniaFact]
     public void SettingsDialog_ShowsTheCurrentSettings()
     {
-        var settings = new SettingsViewModel(new Services.AppSettings { DownloadFolder = @"D:\Downloads", Connections = 6 }, new FakeDialogs());
+        var platform = new FakePlatform { IsEnabled = true };
+        var current = new Services.AppSettings { DownloadFolder = @"D:\Downloads", Connections = 6, ShowNotifications = false };
+        var settings = new SettingsViewModel(current, new FakeDialogs(), platform.Services);
         var window = new SettingsWindow { DataContext = settings };
         window.Show();
-        Capture(window, "settings");
+        var texts = Capture(window, "settings");
 
         var boxes = window.GetVisualDescendants().OfType<NumericUpDown>().Select(n => n.Value).ToList();
         Assert.Equal([6m, 3m], boxes);
         Assert.Contains(window.GetVisualDescendants().OfType<TextBox>(), t => t.Text == @"D:\Downloads");
+        Assert.Contains("Keep running in the notification area when the window is closed", texts);
+        Assert.Contains("Show a notification when a download finishes or fails", texts);
+        Assert.Contains("Start FileDownloadr when I sign in", texts);
+        var checks = window.GetVisualDescendants().OfType<CheckBox>().ToDictionary(c => c.Name!, c => c.IsChecked);
+        Assert.Equal(true, checks["CloseToTrayBox"]);
+        Assert.Equal(false, checks["NotificationsBox"]);
+        Assert.Equal(true, checks["StartWithSystemBox"]);
+        AssertButtonsMatch(window, "Save", "Cancel");
         window.Close();
+
+        // Where the computer can't do these, they aren't offered.
+        var unsupported = new SettingsWindow { DataContext = new SettingsViewModel(current, new FakeDialogs(), Platform.PlatformServices.Unsupported) };
+        unsupported.Show();
+        texts = Capture(unsupported, "settings-unsupported");
+        Assert.DoesNotContain("Start FileDownloadr when I sign in", texts);
+        Assert.DoesNotContain("Show a notification when a download finishes or fails", texts);
+        Assert.Contains("Keep running in the notification area when the window is closed", texts);
+        unsupported.Close();
+    }
+
+    [AvaloniaFact]
+    public void CountdownWindow_CountsDownBeforeShuttingDown()
+    {
+        var countdown = new CountdownViewModel("Shutting down", left => $"All downloads have finished. The computer will shut down in {left}.", "Shut down now", 60);
+        var window = new CountdownWindow { DataContext = countdown };
+        window.Show();
+        var texts = Capture(window, "countdown");
+
+        Assert.Contains("Shutting down", texts);
+        Assert.Contains("All downloads have finished. The computer will shut down in 60 seconds.", texts);
+        AssertButtonsMatch(window, "Shut down now", "Cancel");
+        Assert.True(window.FindControl<Button>("CancelButton")!.IsDefault); // Enter cancels rather than shutting down.
+        Assert.True(window.Topmost);
+
+        countdown.Tick();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("All downloads have finished. The computer will shut down in 59 seconds.", Texts(window));
+
+        window.FindControl<Button>("CancelButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(window.GoAhead);
+        Assert.False(window.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public void TheAppIcon_IsAWhiteArrowOnBlue()
+    {
+        Directory.CreateDirectory(ScreenshotFolder);
+        string path = Path.Combine(ScreenshotFolder, "app-icon.png");
+        AppIcon.SavePng(path, 256);
+        using var icon = new Bitmap(path);
+        Assert.Equal(new PixelSize(256, 256), icon.PixelSize);
+
+        using var small = AppIcon.Render(64);
+        var pixels = new byte[64 * 64 * 4];
+        var handle = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try
+        {
+            small.CopyPixels(new PixelRect(0, 0, 64, 64), handle.AddrOfPinnedObject(), pixels.Length, 64 * 4);
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        (byte B, byte G, byte R, byte A) At(int x, int y)
+        {
+            int i = (y * 64 + x) * 4;
+            return (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]);
+        }
+
+        Assert.Equal(0, At(0, 0).A); // The rounded corner is see-through.
+        Assert.Equal((255, 255, 255, 255), At(32, 20)); // The arrow.
+        var background = At(8, 32);
+        Assert.True(background.B > 150 && background.R < 80, $"Expected blue, got {background}.");
     }
 
     [AvaloniaFact]
@@ -225,11 +309,15 @@ public class WindowRenderingTests
         }
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
-        return window.GetVisualDescendants().OfType<TextBlock>()
-            .Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text))
-            .Select(t => t.Text!)
-            .ToList();
+        return Texts(window);
     }
+
+    private static List<string> Texts(Window window) => window.GetVisualDescendants().OfType<TextBlock>()
+        .Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text))
+        .Select(t => t.Text!)
+        .ToList();
+
+    private static List<string> Ticked(IEnumerable<MenuChoice> choices) => [.. choices.Where(c => c.IsSelected).Select(c => c.Label)];
 
     private static IEnumerable<DownloadItem> SampleDownloads()
     {

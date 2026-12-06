@@ -187,6 +187,20 @@
                                         ItemContainerTheme="{StaticResource ChoiceMenuItem}" />
                         </DropDownButton.Flyout>
                     </DropDownButton>
+                    <Border Width="1" Margin="4,6" Background="{StaticResource DividerBrush}" IsVisible="{Binding CanActWhenDone}" />
+                    <DropDownButton x:Name="WhenDoneButton" Classes="tool" IsVisible="{Binding CanActWhenDone}"
+                                    ToolTip.Tip="What happens once every download has finished. Happens once, with a minute to cancel.">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="When done:" Opacity="0.75" />
+                            <TextBlock Text="{Binding WhenDoneText}" FontWeight="SemiBold" Classes.caution="{Binding IsWhenDoneSet}" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="TopEdgeAlignedRight"
+                                        ItemsSource="{Binding WhenDoneChoices}"
+                                        ItemTemplate="{StaticResource ChoiceTemplate}"
+                                        ItemContainerTheme="{StaticResource ChoiceMenuItem}" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SummaryText}" />

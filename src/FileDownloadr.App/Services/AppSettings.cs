@@ -18,6 +18,15 @@ public sealed record AppSettings
     /// <summary>Overall speed limit in bytes per second; 0 means unlimited.</summary>
     public long SpeedLimit { get; init; }
 
+    /// <summary>Closing the window hides it; the app keeps running in the notification area.</summary>
+    public bool CloseToTray { get; init; } = true;
+
+    /// <summary>Tell the user when a download finishes or fails while the app isn't in front.</summary>
+    public bool ShowNotifications { get; init; } = true;
+
+    /// <summary>The user has been told, once, that closing the window leaves the app running.</summary>
+    public bool TrayHintShown { get; init; }
+
     /// <summary>Corrects values a hand-edited or older settings file may have got wrong.</summary>
     public AppSettings Normalised() => this with
     {

@@ -32,10 +32,13 @@
                     <!-- The band along the bottom of a dialog that holds its buttons, as in Windows 11. -->
                     <SolidColorBrush x:Key="DialogFooterBrush" Color="#F3F3F3" />
                     <SolidColorBrush x:Key="CountBadgeBrush" Color="#14000000" />
+                    <!-- Fluent's caution colour: sleep or shut down is set to happen. -->
+                    <SolidColorBrush x:Key="CautionBrush" Color="#9D5D00" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="DialogFooterBrush" Color="#33000000" />
                     <SolidColorBrush x:Key="CountBadgeBrush" Color="#22FFFFFF" />
+                    <SolidColorBrush x:Key="CautionBrush" Color="#FCE100" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -101,6 +104,9 @@
         <Style Selector="TextBlock.error">
             <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
             <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="TextBlock.caution">
+            <Setter Property="Foreground" Value="{DynamicResource CautionBrush}" />
         </Style>
         <Style Selector="TextBlock.success">
             <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />

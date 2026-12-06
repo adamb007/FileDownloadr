@@ -28,4 +28,16 @@ public interface IDialogs
 
     /// <summary>Opens a folder in the file manager. Returns false if that wasn't possible.</summary>
     Task<bool> OpenFolderAsync(string path);
+
+    /// <summary>The main window is showing and is the active window, so the user can see what's happening.</summary>
+    bool IsAppInFront { get; }
+
+    /// <summary>Shows the main window (from the notification area, or minimised) and brings it to the front.</summary>
+    void ShowMainWindow();
+
+    /// <summary>
+    /// Counts down before doing something drastic (shutting down), on top of other windows even when the main
+    /// window is hidden. Returns true if the time ran out or the user said go ahead; false if they cancelled.
+    /// </summary>
+    Task<bool> ShowCountdownAsync(CountdownViewModel viewModel);
 }

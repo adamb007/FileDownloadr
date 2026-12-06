@@ -48,11 +48,13 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
   ViewModels/             Main window, rows, Add Download and Settings; no Avalonia types, so testable without a UI
   Views/                  Windows (XAML) and WindowDialogs, the Avalonia implementation of Services/IDialogs
-  Services/               Settings (settings.json), formatting, IDialogs
+  Services/               Settings (settings.json), formatting, IDialogs, AppArguments, SingleInstance
+  Platform/               INotifications, IStartWithSystem, IPowerActions (PlatformServices); Windows/ holds the
+                          Windows implementations (toasts, Run key, sleep/shut down), compiled only for Windows
 src/FileDownloadr.Cli     Command-line harness for exercising the engine
 tests/FileDownloadr.Core.Tests   xUnit v2 tests; FakeFileServer simulates HTTP servers (ranges, faults, slowness)
 tests/FileDownloadr.App.Tests    xUnit v3 + Avalonia.Headless: view models over the fake server, and windows rendered
-                                 to screenshots (bin/Debug/net10.0/screenshots) to check the layout
+                                 to screenshots (bin/<Config>/net10.0-windows10.0.19041.0/screenshots on Windows) to check the layout
 ```
 
 Key engine behaviour:
@@ -85,4 +87,12 @@ Key engine behaviour:
 - App: view models talk to windows, the clipboard and the file manager only through `IDialogs`. Drop-down menus of
   choices (speed limits, downloads at once) are `MenuChoice` lists shown with the `ChoiceTemplate` and `ChoiceMenuItem`
   resources in MainWindow. Dialogs put their buttons in a `Border.dialogFooter`. After changing a
-  window, run the app tests and look at the screenshots in light and dark mode. Only one copy of the app runs at a time.
+  window, run the app tests and look at the screenshots in light and dark mode.
+- App lifetime (`App.axaml.cs`): Avalonia's `TrayIcon` (portable) with a menu; closing the window hides it there
+  (setting `CloseToTray`) and Exit saves the downloads, then shuts down (`ShutdownMode.OnExplicitShutdown`). `--tray`
+  starts hidden (used when starting with Windows); a link argument opens Add Download. Only one copy runs per user
+  (`SingleInstance`): a second one passes its arguments to the first over a named pipe and exits.
+- On Windows the app and its tests target `net10.0-windows10.0.19041.0` (for WinRT toasts) and plain `net10.0`
+  elsewhere; Windows-only code sits in `Platform/Windows` inside `#if WINDOWS`. Toasts work unpackaged by registering
+  `HKCU\Software\Classes\AppUserModelId\FileDownloadr`; clicks are only handled while the app runs. Tests never
+  sleep or shut down (FakePlatform), and registry tests use a key of their own, never the real `Run` key.

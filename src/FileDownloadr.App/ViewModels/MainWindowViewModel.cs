@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FileDownloadr.App.Platform;
 using FileDownloadr.App.Services;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Queue;
@@ -18,23 +20,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly IDownloadHistory _history;
     private readonly SettingsStore _settingsStore;
     private readonly IDialogs _dialogs;
+    private readonly PlatformServices _platform;
     private readonly Action<Action> _postToUi;
     private readonly SpeedLimitMenu _overallSpeedLimit;
     private DownloadManager? _manager;
+    private WhenDone _whenDone;
+    private bool _sawDownloadsSinceWhenDoneSet;
 
     /// <param name="history">Where finished downloads are kept, for the Completed tab.</param>
+    /// <param name="platform">Notifications, starting with the system, and sleep or shut down.</param>
     /// <param name="postToUi">Runs an action on the UI thread later; manager events arrive on background threads.</param>
     public MainWindowViewModel(
         DownloadEngine engine,
         IDownloadHistory history,
         SettingsStore settingsStore,
         IDialogs dialogs,
+        PlatformServices platform,
         Action<Action> postToUi)
     {
         _engine = engine;
         _history = history;
         _settingsStore = settingsStore;
         _dialogs = dialogs;
+        _platform = platform;
         _postToUi = postToUi;
         Settings = settingsStore.Load();
 
@@ -44,6 +52,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ConcurrencyChoices = [.. Enumerable.Range(1, SettingsLimits.MaxConcurrentDownloads)
             .Select(n => new MenuChoice(n.ToString(CultureInfo.CurrentCulture), new RelayCommand(() => SetMaxConcurrentDownloads(n))))];
         ShowConcurrency();
+        WhenDoneChoices = [.. new[] { WhenDone.Nothing, WhenDone.Sleep, WhenDone.ShutDown }
+            .Where(w => w switch { WhenDone.Sleep => platform.Power.CanSleep, WhenDone.ShutDown => platform.Power.CanShutDown, _ => true })
+            .Select(w => new MenuChoice(Describe(w), new RelayCommand(() => SetWhenDone(w))))];
+        ShowWhenDone();
 
         CurrentDownloads.CollectionChanged += (_, _) => RefreshSummary();
         CompletedDownloads.CollectionChanged += (_, _) =>
@@ -98,6 +110,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public IReadOnlyList<MenuChoice> ConcurrencyChoices { get; }
 
     public string ConcurrencyText => $"{Settings.MaxConcurrentDownloads} at a time";
+
+    /// <summary>What happens once every download has finished: nothing, sleep or shut down.</summary>
+    public IReadOnlyList<MenuChoice> WhenDoneChoices { get; }
+
+    public string WhenDoneText => Describe(_whenDone);
+
+    /// <summary>Sleep or shut down is set, so the status bar draws attention to it.</summary>
+    public bool IsWhenDoneSet => _whenDone != WhenDone.Nothing;
+
+    /// <summary>This computer can sleep or shut down, so the choice is offered.</summary>
+    public bool CanActWhenDone => WhenDoneChoices.Count > 1;
+
+    /// <summary>The notification-area icon's tooltip: what's happening, in short.</summary>
+    [ObservableProperty]
+    public partial string TrayToolTip { get; private set; } = "FileDownloadr";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddCommand), nameof(PauseAllCommand),
@@ -177,10 +204,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsLoaded))]
     private async Task AddAsync()
     {
+        if (_manager is not null)
+            await AddLinkAsync(AddDownloadViewModel.AsDownloadLink(await _dialogs.GetClipboardTextAsync()));
+    }
+
+    /// <summary>Opens the Add Download dialog filled in with a link, such as one passed to a second copy of the app.</summary>
+    public async Task AddLinkAsync(string? url)
+    {
         if (_manager is null)
             return;
 
-        string? url = AddDownloadViewModel.AsDownloadLink(await _dialogs.GetClipboardTextAsync());
         var add = new AddDownloadViewModel(_manager, _dialogs, Settings, url);
         await _dialogs.ShowAddDownloadAsync(add);
         if (add.Added is { } item)
@@ -241,7 +274,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsLoaded))]
     private async Task SettingsAsync()
     {
-        var settings = new SettingsViewModel(Settings, _dialogs);
+        var settings = new SettingsViewModel(Settings, _dialogs, _platform);
         if (!await _dialogs.ShowSettingsAsync(settings))
             return;
 
@@ -249,6 +282,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (_manager is { } manager)
             manager.MaxConcurrentDownloads = Settings.MaxConcurrentDownloads;
         ShowConcurrency();
+
+        if (settings.CanStartWithSystem && settings.StartWithSystem != settings.StartedWithSystem)
+        {
+            try
+            {
+                _platform.StartWithSystem.SetEnabled(settings.StartWithSystem);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Message = $"Couldn't change whether FileDownloadr starts when you sign in: {ex.Message}";
+            }
+        }
     }
 
     [RelayCommand]
@@ -282,6 +327,137 @@ public sealed partial class MainWindowViewModel : ObservableObject
         for (int i = 0; i < ConcurrencyChoices.Count; i++)
             ConcurrencyChoices[i].IsSelected = i + 1 == Settings.MaxConcurrentDownloads;
         OnPropertyChanged(nameof(ConcurrencyText));
+    }
+
+    /// <summary>
+    /// Sets what happens once every download has finished. It happens once, after the downloads running or queued
+    /// at the time (or started later) have all stopped, then goes back to doing nothing. It isn't remembered.
+    /// </summary>
+    public void SetWhenDone(WhenDone whenDone)
+    {
+        _whenDone = whenDone;
+        _sawDownloadsSinceWhenDoneSet = false;
+        ShowWhenDone();
+        CheckWhenDone();
+    }
+
+    private void ShowWhenDone()
+    {
+        foreach (var choice in WhenDoneChoices)
+            choice.IsSelected = choice.Label == Describe(_whenDone);
+        OnPropertyChanged(nameof(WhenDoneText));
+        OnPropertyChanged(nameof(IsWhenDoneSet));
+    }
+
+    private static string Describe(WhenDone whenDone) => whenDone switch
+    {
+        WhenDone.Sleep => "Sleep",
+        WhenDone.ShutDown => "Shut down",
+        _ => "Do nothing",
+    };
+
+    /// <summary>Once downloads have run and none is running or queued any more, sleeps or shuts down.</summary>
+    private void CheckWhenDone()
+    {
+        if (_whenDone == WhenDone.Nothing)
+            return;
+
+        if (CurrentDownloads.Any(d => d.Status is DownloadStatus.Downloading or DownloadStatus.Queued))
+        {
+            _sawDownloadsSinceWhenDoneSet = true;
+        }
+        else if (_sawDownloadsSinceWhenDoneSet)
+        {
+            var whenDone = _whenDone;
+            SetWhenDone(WhenDone.Nothing);
+            _ = CarryOutAsync(whenDone);
+        }
+    }
+
+    private async Task CarryOutAsync(WhenDone whenDone)
+    {
+        bool sleep = whenDone == WhenDone.Sleep;
+        string action = sleep ? "go to sleep" : "shut down";
+        var countdown = new CountdownViewModel(
+            sleep ? "Going to sleep" : "Shutting down",
+            left => $"All downloads have finished. The computer will {action} in {left}.",
+            sleep ? "Sleep now" : "Shut down now",
+            seconds: 60);
+        if (!await _dialogs.ShowCountdownAsync(countdown))
+            return;
+
+        try
+        {
+            if (sleep)
+                _platform.Power.Sleep();
+            else
+                _platform.Power.ShutDown();
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException or PlatformNotSupportedException)
+        {
+            Message = $"Couldn't {action}: {ex.Message}";
+        }
+    }
+
+    // ---- Notification area -----------------------------------------------------------------
+
+    /// <summary>The window was closed and the app carries on in the notification area; says so, the first time.</summary>
+    public void OnHiddenToTray()
+    {
+        if (Settings.TrayHintShown)
+            return;
+
+        SaveSettings(Settings with { TrayHintShown = true });
+        _platform.Notifications.Show(new AppNotification(
+            "FileDownloadr is still running",
+            "Downloads carry on in the background. Click the icon in the notification area to open the window, or right-click it to exit.")
+        {
+            Clicked = _dialogs.ShowMainWindow,
+        });
+    }
+
+    private void NotifyIfFinishedOrFailed(DownloadViewModel row, DownloadStatus? before)
+    {
+        if (row.Status == before || !Settings.ShowNotifications || _dialogs.IsAppInFront)
+            return;
+
+        if (row.IsCompleted)
+        {
+            _platform.Notifications.Show(new AppNotification("Download finished", row.Name)
+            {
+                Clicked = () => ShowDownload(row),
+                Buttons =
+                [
+                    new NotificationButton("Open", () => _ = OpenFileAsync(row)),
+                    new NotificationButton("Show in folder", () => _ = OpenFolderAsync(row)),
+                ],
+            });
+        }
+        else if (row.IsFailed)
+        {
+            string message = row.Item.Error is { } error ? $"{row.Name}: {error}" : row.Name;
+            _platform.Notifications.Show(new AppNotification("Download failed", message)
+            {
+                Clicked = () => ShowDownload(row),
+                Buttons = [new NotificationButton("Try again", () => _ = ResumeAsync(row))],
+            });
+        }
+    }
+
+    /// <summary>Brings the window forward with this download selected, if it's still in the list.</summary>
+    private void ShowDownload(DownloadViewModel row)
+    {
+        _dialogs.ShowMainWindow();
+        if (CompletedDownloads.Contains(row))
+        {
+            SelectedTab = CompletedTab;
+            SelectedCompleted = row;
+        }
+        else if (CurrentDownloads.Contains(row))
+        {
+            SelectedTab = CurrentTab;
+            SelectedCurrent = row;
+        }
     }
 
     // ---- Actions on one download -----------------------------------------------------------
@@ -345,7 +521,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (Find(item.Id) is { } row)
         {
             bool wasCompleted = row.IsCompleted;
+            var before = row.Status;
             row.Update(item);
+            NotifyIfFinishedOrFailed(row, before);
             if (!wasCompleted && row.IsCompleted)
             {
                 if (SelectedCurrent == row)
@@ -369,6 +547,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 CompletedDownloads.Insert(0, row);
             else
                 CurrentDownloads.Add(row);
+            NotifyIfFinishedOrFailed(row, before: null); // A small file may finish before we hear it was added.
         }
 
         RefreshSummary();
@@ -406,6 +585,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         double speed = CurrentDownloads.Where(d => d.IsDownloading).Sum(d => d.Item.BytesPerSecond);
         TotalSpeedText = downloading > 0 ? Format.Speed(speed) : "";
+        TrayToolTip = parts.Count == 0 ? "FileDownloadr"
+            : TotalSpeedText.Length > 0 ? $"FileDownloadr\n{SummaryText} · {TotalSpeedText}"
+            : $"FileDownloadr\n{SummaryText}";
+
+        CheckWhenDone();
     }
 
     private void SaveSettings(AppSettings settings)
@@ -434,4 +618,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Message = $"{failure}: {ex.Message}";
         }
     }
+}
+
+/// <summary>What happens once every download has finished.</summary>
+public enum WhenDone
+{
+    Nothing,
+    Sleep,
+    ShutDown,
 }
