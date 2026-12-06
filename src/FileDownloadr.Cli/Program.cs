@@ -9,8 +9,10 @@ const string Usage = """
     Usage:
       filedownloadr <url> [--output <folder>] [--connections <1-32>] [--name <file name>]
       filedownloadr --list
+      filedownloadr --cancel <url> [--output <folder>]
 
     Press Ctrl+C to pause. Run the same command again to resume.
+    --cancel deletes an unfinished download's progress and partial file.
     """;
 
 if (!CliArgs.TryParse(args, out var options, out var error))
@@ -23,6 +25,9 @@ if (!CliArgs.TryParse(args, out var options, out var error))
 
 string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FileDownloadr");
 var store = new JsonFileStateStore(Path.Combine(appData, "State"));
+using var http = DownloadHttpClient.Create();
+var engine = new DownloadEngine(http, store, Path.Combine(appData, "Temp"));
+var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
 if (options.List)
 {
@@ -33,6 +38,7 @@ if (options.List)
     {
         string percent = s.TotalLength is > 0 ? $"{100.0 * s.DownloadedBytes / s.TotalLength.Value:0.0}%" : "?";
         Console.WriteLine($"{s.Status,-11} {percent,6}  {s.FileName}  ({s.Url})");
+        Console.WriteLine($"            Saving to {s.DestinationDirectory}");
         if (s.Error is not null)
             Console.WriteLine($"            {s.Error}");
     }
@@ -40,8 +46,8 @@ if (options.List)
     return 0;
 }
 
-using var http = DownloadHttpClient.Create();
-var engine = new DownloadEngine(http, store, Path.Combine(appData, "Temp"));
+if (options.Cancel)
+    return await CancelAsync();
 
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -52,7 +58,6 @@ Console.CancelKeyPress += (_, e) =>
 
 string outputDirectory = Path.GetFullPath(options.OutputDirectory
     ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
-var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
 DownloadState state;
 try
@@ -105,12 +110,57 @@ switch (result.Status)
 {
     case DownloadStatus.Completed:
         Console.WriteLine($"Done: {result.FinalPath}");
+        if (result.AverageBytesPerSecond is double average)
+        {
+            Console.WriteLine(
+                $"Downloaded {ConsoleProgress.FormatBytes(result.BytesDownloaded)} in {ConsoleProgress.FormatDuration(result.Elapsed)}" +
+                $" (average {ConsoleProgress.FormatBytes(average)}/s)");
+        }
+
         return 0;
     case DownloadStatus.Paused:
-        Console.WriteLine("Paused. Run the same command again to resume.");
+        Console.WriteLine("Paused. Run the same command again to resume, or use --cancel to delete it.");
         return 130;
     default:
         Console.Error.WriteLine($"Failed: {result.Error}");
         Console.Error.WriteLine("Progress has been saved; run the same command again to retry.");
         return 1;
+}
+
+// Without --output, any unfinished download of the URL matches; with it, only the one saving to that folder.
+async Task<int> CancelAsync()
+{
+    string? folder = options.OutputDirectory is null ? null : Path.GetFullPath(options.OutputDirectory);
+    var matches = (await store.LoadAllAsync())
+        .Where(s => s.Url == options.Url && (folder is null || string.Equals(s.DestinationDirectory, folder, pathComparison)))
+        .ToList();
+
+    if (matches.Count == 0)
+    {
+        Console.Error.WriteLine("There's no unfinished download of that URL" + (folder is null ? "." : $" saving to {folder}."));
+        return 1;
+    }
+
+    if (matches.Count > 1)
+    {
+        Console.Error.WriteLine("That URL is being downloaded to more than one folder. Add --output to pick one:");
+        foreach (var s in matches)
+            Console.Error.WriteLine($"  {s.DestinationDirectory}");
+        return 1;
+    }
+
+    var download = matches[0];
+    try
+    {
+        await engine.RemoveAsync(download);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"Couldn't delete the partial file: {ex.Message}");
+        Console.Error.WriteLine("If it's still downloading in another window, press Ctrl+C there first, then try again.");
+        return 1;
+    }
+
+    Console.WriteLine($"Cancelled {download.FileName}: deleted its progress and partial file.");
+    return 0;
 }

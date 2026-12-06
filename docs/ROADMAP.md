@@ -1,8 +1,10 @@
 # FileDownloadr roadmap
 
 ## Current status (2026-12-06)
-Phase 1 engine, CLI and automated tests are done: 145 xUnit tests pass (`dotnet test`, ~4 s) and the build has
-no warnings. **Next step: try real downloads with the CLI** against a range of servers, then start Phase 2.
+Phase 1 is complete: 150 xUnit tests pass (`dotnet test`, ~5 s), the build has no warnings, and real downloads
+with the CLI have been tried (multi-connection, pause/resume, killing the process mid-download, GitHub redirects,
+a server without ranges or size, and Hetzner's per-user connection limit). **Next step: start Phase 2**, beginning
+with the queue and speed limiter in Core (testable with `FakeFileServer`) before the Avalonia UI.
 
 Test coverage (`tests/FileDownloadr.Core.Tests`):
 - `FakeFileServer` (`HttpMessageHandler`): ranges, ETag/Last-Modified/If-Range, optional Content-Length,
@@ -17,6 +19,8 @@ Test coverage (`tests/FileDownloadr.Core.Tests`):
   `ResourceProbe`, progress maths, option validation
 - Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
 - Connection limits: extra connections step aside on 429 or when out of retries; the last one keeps retrying
+- Cancel (`RemoveAsync`): deletes the `.part` file and saved progress, refuses while the file is in use, and never
+  deletes anything outside the engine's temp folder
 
 ## Phase 1: Download engine
 - [x] Multi-connection downloads using HTTP range requests
@@ -29,12 +33,14 @@ Test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] File name from `Content-Disposition` / URL / content type, sanitised for Windows
 - [x] Never overwrites: `file (1).ext` naming
 - [x] Temporary `.part` files, moved into place only when complete
-- [x] Command-line tool for testing
+- [x] Cancel: deletes a download's saved progress and partial file
+- [x] Command-line tool for testing (`--list`, `--cancel`, average speed when done)
 - [x] Automated tests
 
 ## Phase 2: Queue and desktop app (Avalonia)
 - [ ] Avalonia UI app: download list, add-download dialog, progress, pause/resume/cancel
 - [ ] Queue with a maximum number of simultaneous downloads
+- [ ] On startup, show downloads still saved as `Downloading` (the app crashed or was killed) as interrupted, ready to resume
 - [ ] Speed limiter (global and per download)
 - [ ] Default download folder and per-download override
 - [ ] Category rules: sort by file type into subfolders (user-editable; can be switched off)

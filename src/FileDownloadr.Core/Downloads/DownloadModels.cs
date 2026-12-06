@@ -34,7 +34,21 @@ public readonly record struct DownloadProgress(
             : null;
 }
 
-public sealed record DownloadResult(Guid DownloadId, DownloadStatus Status, string? FinalPath, string? Error);
+public sealed record DownloadResult(Guid DownloadId, DownloadStatus Status, string? FinalPath, string? Error)
+{
+    /// <summary>
+    /// Bytes received during this run only, not earlier sessions. Includes any a single-connection
+    /// download had to fetch again after its connection broke.
+    /// </summary>
+    public long BytesDownloaded { get; init; }
+
+    /// <summary>How long this run took, including checking the file on the server.</summary>
+    public TimeSpan Elapsed { get; init; }
+
+    /// <summary>Average speed over this run, or null if nothing was downloaded.</summary>
+    public double? AverageBytesPerSecond =>
+        BytesDownloaded > 0 && Elapsed > TimeSpan.Zero ? BytesDownloaded / Elapsed.TotalSeconds : null;
+}
 
 public sealed record DownloadEngineOptions
 {

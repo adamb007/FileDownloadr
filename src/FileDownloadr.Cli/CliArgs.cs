@@ -14,6 +14,8 @@ internal sealed class CliArgs
 
     public bool List { get; private set; }
 
+    public bool Cancel { get; private set; }
+
     /// <summary>Returns false with a null error when help was requested.</summary>
     public static bool TryParse(string[] args, out CliArgs result, out string? error)
     {
@@ -29,6 +31,9 @@ internal sealed class CliArgs
             {
                 case "-h" or "--help" or "/?":
                     return false;
+                case "--cancel":
+                    result.Cancel = true;
+                    break;
                 case "--list":
                     result.List = true;
                     break;
@@ -57,6 +62,10 @@ internal sealed class CliArgs
             }
         }
 
+        if (result.List && result.Cancel)
+            return Fail(out error, "Use either --list or --cancel, not both.");
+        if (result.Cancel && result.Url is null)
+            return Fail(out error, "--cancel needs the URL of the download to cancel.");
         if (!result.List && result.Url is null)
             return Fail(out error, args.Length == 0 ? null : "Please give a URL to download.");
 

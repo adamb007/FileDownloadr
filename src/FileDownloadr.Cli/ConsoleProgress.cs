@@ -24,7 +24,11 @@ internal sealed class ConsoleProgress : IProgress<DownloadProgress>
             ? remaining.ToString(remaining.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture)
             : "--:--";
 
-        string line = $"{bar}  {size}  {FormatBytes(value.BytesPerSecond)}/s  ETA {eta}  {value.ActiveConnections} conn";
+        // The final report has no live speed; the summary printed after it gives the average instead.
+        bool finished = value.ActiveConnections == 0 && value.TotalBytes is long t && value.DownloadedBytes >= t;
+        string line = finished
+            ? $"{bar}  {size}"
+            : $"{bar}  {size}  {FormatBytes(value.BytesPerSecond)}/s  ETA {eta}  {value.ActiveConnections} conn";
 
         lock (_lock)
         {
@@ -35,6 +39,10 @@ internal sealed class ConsoleProgress : IProgress<DownloadProgress>
             _lastLength = line.Length;
         }
     }
+
+    public static string FormatDuration(TimeSpan duration) => duration.TotalMinutes < 1
+        ? string.Create(CultureInfo.CurrentCulture, $"{duration.TotalSeconds:0.0} s")
+        : duration.ToString(duration.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
 
     public static string FormatBytes(double bytes)
     {

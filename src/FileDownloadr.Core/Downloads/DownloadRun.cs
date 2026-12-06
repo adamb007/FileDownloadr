@@ -23,6 +23,7 @@ internal sealed class DownloadRun
     private readonly SemaphoreSlim _saveLock = new(1, 1);
 
     private FileStream? _file;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
     private long _bytesThisRun;
     private int _activeConnections;
 
@@ -81,7 +82,11 @@ internal sealed class DownloadRun
         }
     }
 
-    private DownloadResult Result() => new(_state.Id, _state.Status, _state.FinalPath, _state.Error);
+    private DownloadResult Result() => new(_state.Id, _state.Status, _state.FinalPath, _state.Error)
+    {
+        BytesDownloaded = Interlocked.Read(ref _bytesThisRun),
+        Elapsed = _clock.Elapsed,
+    };
 
     // ---- Resume / restart -------------------------------------------------------------------
 

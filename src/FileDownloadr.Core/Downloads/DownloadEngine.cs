@@ -26,7 +26,7 @@ public sealed class DownloadEngine
         Options.Validate();
         Http = http;
         Store = store;
-        _tempDirectory = Path.GetFullPath(tempDirectory);
+        _tempDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tempDirectory));
     }
 
     public DownloadEngineOptions Options { get; }
@@ -78,6 +78,29 @@ public sealed class DownloadEngine
         ArgumentNullException.ThrowIfNull(state);
         return new DownloadRun(this, state, progress).ExecuteAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Cancels an unfinished download for good: deletes its partial file and its saved progress.
+    /// Pause it first; while it's still running the partial file is in use and an <see cref="IOException"/>
+    /// is thrown, leaving everything as it was.
+    /// </summary>
+    public async Task RemoveAsync(DownloadState state, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        // Saved state is just a file on disk, so never trust its path blindly: only ever delete our own
+        // .part files inside our own temp folder.
+        string temp = Path.GetFullPath(state.TempFilePath);
+        bool isOurs = string.Equals(Path.GetDirectoryName(temp), _tempDirectory, PathComparison)
+            && string.Equals(Path.GetExtension(temp), ".part", StringComparison.OrdinalIgnoreCase);
+        if (isOurs && File.Exists(temp))
+            File.Delete(temp); // First, so a file still in use leaves the saved progress intact.
+
+        await Store.DeleteAsync(state.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     /// <summary>
     /// Probes the server, giving up after <see cref="DownloadEngineOptions.StallTimeout"/> if it doesn't answer

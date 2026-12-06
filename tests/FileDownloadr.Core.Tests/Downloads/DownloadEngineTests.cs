@@ -24,6 +24,7 @@ public class DownloadEngineTests
 
         Assert.Equal(DownloadStatus.Completed, result.Status);
         Assert.Null(result.Error);
+        Assert.Equal(length, result.BytesDownloaded);
         Assert.Equal(Path.Combine(h.DownloadDirectory, "file.bin"), result.FinalPath);
         Assert.Equal(content, await File.ReadAllBytesAsync(result.FinalPath!));
 

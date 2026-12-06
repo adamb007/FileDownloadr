@@ -35,6 +35,84 @@ public class ResumeTests
         Assert.True(
             servedAfterResume <= missing + slack,
             $"Resume downloaded {servedAfterResume:N0} bytes but only {missing:N0} were missing.");
+
+        // The result reports this run's bytes only, not the earlier session's.
+        Assert.Equal(missing, result.BytesDownloaded);
+        Assert.True(result.Elapsed > TimeSpan.Zero);
+        Assert.NotNull(result.AverageBytesPerSecond);
+    }
+
+    [Fact]
+    public async Task Remove_DeletesThePartialFileAndTheSavedProgress()
+    {
+        using var h = new EngineHarness(TestData.RandomBytes(Length));
+        var paused = await h.RunAndPauseAsync(await h.CreateAsync(), afterBytes: Length / 4);
+        Assert.True(File.Exists(paused.TempFilePath));
+
+        await h.CreateEngine().RemoveAsync(paused);
+
+        Assert.False(File.Exists(paused.TempFilePath));
+        Assert.Null(await h.OpenStore().LoadAsync(paused.Id));
+        Assert.Empty(await h.OpenStore().LoadAllAsync());
+        Assert.Empty(h.DownloadedFiles());
+    }
+
+    [Fact]
+    public async Task Remove_WorksWhenThePartialFileIsAlreadyGone()
+    {
+        using var h = new EngineHarness(TestData.RandomBytes(Length));
+        var paused = await h.RunAndPauseAsync(await h.CreateAsync(), afterBytes: Length / 4);
+        File.Delete(paused.TempFilePath);
+
+        await h.CreateEngine().RemoveAsync(paused);
+
+        Assert.Null(await h.OpenStore().LoadAsync(paused.Id));
+    }
+
+    [Fact]
+    public async Task Remove_WhileStillDownloading_FailsAndLeavesEverythingIntact()
+    {
+        // Only Windows refuses to delete a file that's open; elsewhere the delete succeeds by design.
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var content = TestData.RandomBytes(Length);
+        using var h = new EngineHarness(content);
+        var state = await h.CreateAsync();
+        h.Server.ReadDelay = TimeSpan.FromMilliseconds(5);
+        using var cts = new CancellationTokenSource();
+        var run = h.Engine.RunAsync(state, cancellationToken: cts.Token);
+        await Wait.UntilAsync(() => h.Server.BytesServed > 0);
+
+        var saved = await h.OpenStore().LoadAsync(state.Id);
+        await Assert.ThrowsAnyAsync<IOException>(() => h.CreateEngine().RemoveAsync(saved!));
+
+        await cts.CancelAsync();
+        Assert.Equal(DownloadStatus.Paused, (await run).Status);
+        Assert.True(File.Exists(state.TempFilePath));
+        Assert.NotNull(await h.OpenStore().LoadAsync(state.Id));
+
+        h.Server.ReadDelay = TimeSpan.Zero;
+        var result = await h.CreateEngine().RunAsync((await h.OpenStore().LoadAsync(state.Id))!);
+        Assert.Equal(content, await File.ReadAllBytesAsync(result.FinalPath!));
+    }
+
+    [Theory]
+    [InlineData("victim.txt")]
+    [InlineData("victim.part")]
+    public async Task Remove_NeverDeletesFilesOutsideItsOwnTempFolder(string victimName)
+    {
+        using var h = new EngineHarness(TestData.RandomBytes(1000));
+        var state = await h.CreateAsync();
+        Directory.CreateDirectory(h.DownloadDirectory);
+        string victim = Path.Combine(h.DownloadDirectory, victimName);
+        await File.WriteAllTextAsync(victim, "important");
+        state.TempFilePath = victim; // As if the saved progress file had been edited or corrupted.
+
+        await h.Engine.RemoveAsync(state);
+
+        Assert.True(File.Exists(victim));
+        Assert.Null(await h.OpenStore().LoadAsync(state.Id));
     }
 
     [Fact]
