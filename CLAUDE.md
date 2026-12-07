@@ -14,6 +14,11 @@ FileDownloadr must never circumvent technical protection measures. This is a leg
 - **Blocked:** HLS `SAMPLE-AES`, `SAMPLE-AES-CTR`, any non-`identity` `KEYFORMAT` (FairPlay `com.apple.streamingkeydelivery`, Widevine, PlayReady), `#EXT-X-SESSION-KEY` with those; any DASH `<ContentProtection>` element; any MP4 init segment containing `pssh`, `tenc`, `sinf`, `encv` or `enca` boxes (checked again in the muxer as defence in depth).
 - **Never build:** CDM integration (Widevine/PlayReady/FairPlay), licence-server requests, key extraction, manual key entry fields, or importing keys from files or other tools.
 - Every detection rule must have a test using a sample protected manifest or init segment, so the check cannot silently regress.
+- The check is `Core/Streams/ContentProtection`: `CheckHlsPlaylist` (every playlist, master and media),
+  `CheckDashManifest`, and `CheckSegment` (every init segment, and media segments too; AES-128 segments after
+  decrypting). Stream code calls `ContentProtection.EnsureAllowed` on each result, which throws
+  `ContentProtectedException` (never retried) for anything but `Clear`. Unknown formats are `Uncertain`, so a new
+  format needs its own rules and samples (`tests/.../Streams`) before it can be downloaded.
 - If a requested feature would weaken this, refuse and explain why.
 
 ## Non-negotiable rule 2: least reprocessing
@@ -43,6 +48,8 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
   Queue/                  DownloadManager: the queue (max simultaneous downloads, pause/resume/remove, events for the UI)
   Http/                   HttpClient setup, resource probing, request helpers
   Files/                  File-name resolution/sanitising, collision-free paths, FileCategories (sorting by type)
+  Streams/                ContentProtection: the single DRM check (rule 1) for playlists, manifests and segments;
+                          Protection/ holds the rules per format
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
                           downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)

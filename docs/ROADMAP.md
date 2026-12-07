@@ -12,9 +12,11 @@ any column (click the header), their columns can be resized by dragging, and sev
 or Shift) and paused, resumed, removed, opened or limited together. Downloads to the download folder are sorted into
 subfolders by file type (Compressed, Documents, Music, Pictures, Programs, Video; editable in Settings, and can be
 switched off). When a download's name is already taken, the user's preference decides: keep both (the download gets a
-number), replace the file once the download finishes, or ask when adding. 351 tests pass (`dotnet test`: 237 engine,
-114 app) and the build has no warnings. **Next step: Phase 3**, starting with the content-protection check (CLAUDE.md,
-rule 1) before any stream download code.
+number), replace the file once the download finishes, or ask when adding. Phase 3 has started with the
+content-protection check (`Core/Streams/ContentProtection`), which every stream download will go through: HLS
+playlists, DASH manifests, and MP4/CMAF, MPEG-TS, WebM and packed-audio segments. 438 tests pass (`dotnet test`: 324
+engine, 114 app) and the build has no warnings. **Next step:** reading HLS playlists (master and media, choosing a
+variant).
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -57,6 +59,13 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   `MaxRetries` with `Failed` saved, permanent errors not retried, file naming and never overwriting unless asked to
   (replacing only once finished, remembered across a pause, falling back to a new name if the file can't be replaced)
 - Sorting by type: the server's file name decides the subfolder, and a rule can never save outside the folder
+- Content protection (CLAUDE.md, rule 1), with sample playlists and manifests in `Streams/Samples` and built segments:
+  HLS keys (FairPlay, Widevine, PlayReady key formats, SAMPLE-AES and its variants, session keys, a key that only
+  starts part-way through, FairPlay key URIs, Adobe Access) refused and AES-128 with an identity key allowed; DASH
+  `ContentProtection` (any scheme, any case or namespace), `pssh` and `default_KID`; MP4 `pssh`, `tenc`, `sinf`,
+  `encv`, `enca`, `enct`, `encs`, `senc` and their PIFF forms, wherever they are nested (but not in the media itself);
+  MPEG-TS scrambling, conditional access and SAMPLE-AES stream types; encrypted WebM tracks. Anything unreadable,
+  cut short, malformed, loaded from elsewhere or in an unknown format is refused as uncertain
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -109,7 +118,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [ ] Clicking a notification after the app has closed (needs a COM activator, best done with the installer)
 
 ## Phase 3: Stream downloads
-- [ ] Content-protection check (see CLAUDE.md, rule 1), with tests, built **before** any stream download code
+- [x] Content-protection check (see CLAUDE.md, rule 1), with tests, built **before** any stream download code
 - [ ] HLS: master/media playlists, variant selection (best quality by default, MP4-compatible codecs preferred), AES-128 (identity key format only)
 - [ ] DASH: MPD parsing, representation selection
 - [ ] Parallel chunk download reusing the engine
