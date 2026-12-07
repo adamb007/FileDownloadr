@@ -86,7 +86,12 @@ Key engine behaviour:
   the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>`. The app and the CLI share their data folder.
 - App: view models talk to windows, the clipboard and the file manager only through `IDialogs`. Drop-down menus of
   choices (speed limits, downloads at once) are `MenuChoice` lists shown with the `ChoiceTemplate` and `ChoiceMenuItem`
-  resources in MainWindow. Dialogs put their buttons in a `Border.dialogFooter`. After changing a
+  resources in MainWindow. Dialogs put their buttons in a `Border.dialogFooter`. The download lists' header and rows
+  share a `DownloadColumns` (widths and sort, saved in settings) laid out by `Views/ColumnsPanel`. The lists are kept
+  sorted by moving rows in the `ObservableCollection`; a ListBox deselects rows that move, so the view model keeps the
+  selection while sorting and raises `Reordered` for the window to select them again. Only the first selected row is
+  bound; the window reports the rest with `SetSelection`, and toolbar and row-menu actions use `SelectedDownloads` /
+  the selection the row is part of. After changing a
   window, run the app tests and look at the screenshots in light and dark mode.
 - App lifetime (`App.axaml.cs`): Avalonia's `TrayIcon` (portable) with a menu; closing the window hides it there
   (setting `CloseToTray`) and Exit saves the downloads, then shuts down (`ShutdownMode.OnExplicitShutdown`). `--tray`

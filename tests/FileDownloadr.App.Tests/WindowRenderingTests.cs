@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -83,7 +84,7 @@ public class WindowRenderingTests
         Assert.Equal(["1 MB/s"], vm.SelectedDownload!.SpeedLimitChoices.Where(c => c.IsSelected).Select(c => c.Label));
 
         // And from the row's right-click menu.
-        var row = window.FindControl<ListBox>("CurrentList")!.ContainerFromIndex(1)!.GetVisualDescendants().OfType<Grid>()
+        var row = window.FindControl<ListBox>("CurrentList")!.ContainerFromIndex(1)!.GetVisualDescendants().OfType<ColumnsPanel>()
             .First(g => g.ContextMenu is not null);
         row.ContextMenu!.Open(row);
         Dispatcher.UIThread.RunJobs();
@@ -95,6 +96,74 @@ public class WindowRenderingTests
         row.ContextMenu.Close();
         Dispatcher.UIThread.RunJobs();
 
+        await vm.ShutdownAsync();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_ColumnsSortAndResize_AndSeveralRowsCanBeSelected()
+    {
+        using var h = new AppHarness([]);
+        var vm = h.CreateViewModel(action => Dispatcher.UIThread.Post(action));
+        await vm.LoadAsync();
+        foreach (var item in SampleDownloads())
+            vm.OnAddedOrChanged(item);
+        var window = new MainWindow { DataContext = vm, Width = 1100, Height = 560 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var list = window.FindControl<ListBox>("CurrentList")!;
+        var header = window.FindControl<ColumnHeaderRow>("CurrentHeader")!;
+
+        // Pick a row, then sort by size from its header: the rows move and the same one stays selected.
+        var talk = vm.CurrentDownloads.Single(r => r.Name == "talk.mp4");
+        Click(window, list.ContainerFromItem(talk)!);
+        Assert.Same(talk, vm.SelectedCurrent);
+        Click(window, Named<Button>(header, "Header_size"));
+        Assert.Equal(["archive", "report.pdf", "talk.mp4", "backup.zip", "ubuntu-24.04-desktop-amd64.iso"],
+            vm.CurrentDownloads.Select(r => r.Name));
+        Assert.Same(talk, list.SelectedItem);
+        Assert.Same(talk, vm.SelectedCurrent);
+        Assert.Contains("▲", Texts(window));
+
+        // Ctrl+click adds a row to the selection; the toolbar and status bar act on both.
+        var ubuntu = vm.CurrentDownloads[4];
+        Click(window, list.ContainerFromItem(ubuntu)!, RawInputModifiers.Control);
+        Assert.Equal([talk, ubuntu], vm.SelectedDownloads);
+        Assert.Contains("2 selected", Texts(window));
+        Assert.True(vm.PauseSelectedCommand.CanExecute(null));
+
+        // Both stay selected when the list is sorted the other way.
+        Click(window, Named<Button>(header, "Header_size"));
+        Assert.Equal("ubuntu-24.04-desktop-amd64.iso", vm.CurrentDownloads[0].Name);
+        Assert.Equal([ubuntu, talk], vm.SelectedDownloads);
+        Assert.Equal([ubuntu, talk], list.SelectedItems!.Cast<DownloadViewModel>().OrderBy(vm.CurrentDownloads.IndexOf));
+        Assert.Same(talk, vm.SelectedCurrent);
+
+        // Drag the boundary between Size and Progress 40 pixels right: the rows follow the header.
+        Visual Cell(int column) => list.ContainerFromIndex(0)!.GetVisualDescendants().OfType<ColumnsPanel>().First()
+            .Children.First(c => ColumnsPanel.GetColumn(c) == column);
+        double X(Visual control) => control.TranslatePoint(default, window)!.Value.X;
+        var progressHeader = Named<Button>(header, "Header_progress");
+        var speedHeader = Named<Button>(header, "Header_speed");
+        var (headerX, speedX, cellX, speedCellX) = (X(progressHeader), X(speedHeader), X(Cell(2)), X(Cell(3)));
+        var grip = Named<Border>(header, "Grip_progress");
+        var from = Centre(grip, window);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(20, 0), RawInputModifiers.LeftMouseButton);
+        window.MouseMove(from + new Point(40, 0), RawInputModifiers.LeftMouseButton);
+        window.MouseUp(from + new Point(40, 0), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal((210, 130), (vm.CurrentColumns["size"].Width, vm.CurrentColumns["progress"].Width));
+        Assert.Equal(headerX + 40, X(progressHeader), 0.5);
+        Assert.Equal(cellX + 40, X(Cell(2)), 0.5);
+        Assert.Equal(speedX, X(speedHeader), 0.5); // Columns further along stay put.
+        Assert.Equal(speedCellX, X(Cell(3)), 0.5);
+        Assert.Equal("size=210;progress=130;speed=120;timeLeft=90;status=100",
+            new Services.SettingsStore(h.SettingsPath).Load().CurrentColumnWidths);
+        Assert.Equal([ubuntu, talk], vm.SelectedDownloads); // Dragging didn't touch the selection.
+
+        Capture(window, "main-sorted-selected");
         await vm.ShutdownAsync();
         window.Close();
     }
@@ -310,6 +379,23 @@ public class WindowRenderingTests
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
         return Texts(window);
+    }
+
+    private static T Named<T>(Visual parent, string name) where T : Control =>
+        parent.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private static Point Centre(Visual control, Window window) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+    /// <summary>Clicks a control with the mouse, as a person would; for a row, near the start of its name.</summary>
+    private static void Click(Window window, Visual control, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        var point = control is ListBoxItem
+            ? control.TranslatePoint(new Point(40, control.Bounds.Height / 2), window)!.Value
+            : Centre(control, window);
+        window.MouseDown(point, MouseButton.Left, modifiers);
+        window.MouseUp(point, MouseButton.Left, modifiers);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static List<string> Texts(Window window) => window.GetVisualDescendants().OfType<TextBlock>()

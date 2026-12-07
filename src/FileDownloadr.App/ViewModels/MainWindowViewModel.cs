@@ -57,6 +57,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             .Select(w => new MenuChoice(Describe(w), new RelayCommand(() => SetWhenDone(w))))];
         ShowWhenDone();
 
+        CurrentColumns.Restore(Settings.CurrentSort, Settings.CurrentColumnWidths);
+        CompletedColumns.Restore(Settings.CompletedSort, Settings.CompletedColumnWidths);
+        CurrentColumns.SortChanged += (_, _) => OnSortChanged(CurrentDownloads, CurrentColumns);
+        CompletedColumns.SortChanged += (_, _) => OnSortChanged(CompletedDownloads, CompletedColumns);
+
         CurrentDownloads.CollectionChanged += (_, _) => RefreshSummary();
         CompletedDownloads.CollectionChanged += (_, _) =>
         {
@@ -65,41 +70,49 @@ public sealed partial class MainWindowViewModel : ObservableObject
         };
     }
 
-    /// <summary>Downloads that haven't finished: running, queued, paused and failed, in queue order.</summary>
+    /// <summary>Downloads that haven't finished: running, queued, paused and failed; in queue order unless sorted.</summary>
     public ObservableCollection<DownloadViewModel> CurrentDownloads { get; } = [];
 
-    /// <summary>Finished downloads, most recent first.</summary>
+    /// <summary>Finished downloads, most recent first unless sorted.</summary>
     public ObservableCollection<DownloadViewModel> CompletedDownloads { get; } = [];
+
+    /// <summary>The Current tab's columns: their widths, and the one the list is sorted by.</summary>
+    public DownloadColumns CurrentColumns { get; } = DownloadColumns.ForCurrent();
+
+    public DownloadColumns CompletedColumns { get; } = DownloadColumns.ForCompleted();
 
     public IEnumerable<DownloadViewModel> AllDownloads => CurrentDownloads.Concat(CompletedDownloads);
 
     public AppSettings Settings { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SelectedDownload), nameof(IsCompletedTab), nameof(CanLimitSelected))]
-    [NotifyCanExecuteChangedFor(nameof(PauseSelectedCommand), nameof(ResumeSelectedCommand), nameof(RemoveSelectedCommand),
-        nameof(OpenSelectedCommand), nameof(OpenSelectedFolderCommand))]
+    [NotifyPropertyChangedFor(nameof(IsCompletedTab))]
     public partial int SelectedTab { get; set; }
 
+    /// <summary>The Current tab's selected row (with several selected, the one the user clicked first).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SelectedDownload), nameof(CanLimitSelected))]
-    [NotifyCanExecuteChangedFor(nameof(PauseSelectedCommand), nameof(ResumeSelectedCommand), nameof(RemoveSelectedCommand),
-        nameof(OpenSelectedCommand), nameof(OpenSelectedFolderCommand))]
     public partial DownloadViewModel? SelectedCurrent { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SelectedDownload), nameof(CanLimitSelected))]
-    [NotifyCanExecuteChangedFor(nameof(PauseSelectedCommand), nameof(ResumeSelectedCommand), nameof(RemoveSelectedCommand),
-        nameof(OpenSelectedCommand), nameof(OpenSelectedFolderCommand))]
     public partial DownloadViewModel? SelectedCompleted { get; set; }
 
-    /// <summary>The selected row on the tab being shown; the toolbar acts on it.</summary>
+    /// <summary>The selected row on the tab being shown (the first, when there are several).</summary>
     public DownloadViewModel? SelectedDownload => IsCompletedTab ? SelectedCompleted : SelectedCurrent;
+
+    /// <summary>Every selected row on the tab being shown, in list order; the toolbar acts on all of them.</summary>
+    public IReadOnlyList<DownloadViewModel> SelectedDownloads => SelectionFor(IsCompletedTab ? CompletedTab : CurrentTab);
+
+    /// <summary>"3 selected" in the status bar when more than one row is selected.</summary>
+    public string SelectionText => SelectedDownloads.Count > 1 ? $"{SelectedDownloads.Count} selected" : "";
 
     public bool IsCompletedTab => SelectedTab == CompletedTab;
 
     /// <summary>The selected download can be given its own speed limit.</summary>
     public bool CanLimitSelected => SelectedDownload is { IsCompleted: false };
+
+    private IReadOnlyList<DownloadViewModel> _currentSelection = [];
+    private IReadOnlyList<DownloadViewModel> _completedSelection = [];
+    private bool _reordering;
 
     /// <summary>The overall speed limit: the presets and "Custom…", with the current one ticked.</summary>
     public IReadOnlyList<MenuChoice> OverallSpeedLimitChoices => _overallSpeedLimit.Choices;
@@ -170,8 +183,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             var items = manager.Downloads;
             foreach (var item in items.Where(i => i.Status != DownloadStatus.Completed))
                 CurrentDownloads.Add(new DownloadViewModel(item, this));
-            foreach (var item in items.Where(i => i.Status == DownloadStatus.Completed).OrderByDescending(i => i.CompletedAt))
+            foreach (var item in items.Where(i => i.Status == DownloadStatus.Completed))
                 CompletedDownloads.Add(new DownloadViewModel(item, this));
+            Sort(CurrentDownloads, CurrentColumns);
+            Sort(CompletedDownloads, CompletedColumns);
 
             manager.DownloadAdded += (_, item) => _postToUi(() => OnAddedOrChanged(item));
             manager.DownloadChanged += (_, item) => _postToUi(() => OnAddedOrChanged(item));
@@ -228,28 +243,32 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(CanPauseSelected))]
-    private Task PauseSelectedAsync() => SelectedDownload is { } d ? PauseAsync(d) : Task.CompletedTask;
+    private Task PauseSelectedAsync() => PauseAsync(SelectedDownloads);
 
-    private bool CanPauseSelected() => SelectedDownload?.CanPause == true;
+    private bool CanPauseSelected() => SelectedDownloads.Any(d => d.CanPause);
 
     [RelayCommand(CanExecute = nameof(CanResumeSelected))]
-    private Task ResumeSelectedAsync() => SelectedDownload is { } d ? ResumeAsync(d) : Task.CompletedTask;
+    private Task ResumeSelectedAsync() => ResumeAsync(SelectedDownloads);
 
-    private bool CanResumeSelected() => SelectedDownload?.CanResume == true;
+    private bool CanResumeSelected() => SelectedDownloads.Any(d => d.CanResume);
 
     [RelayCommand(CanExecute = nameof(HasSelection))]
-    private Task RemoveSelectedAsync() => SelectedDownload is { } d ? RemoveAsync(d) : Task.CompletedTask;
+    private Task RemoveSelectedAsync() => RemoveAsync(SelectedDownloads);
 
-    private bool HasSelection() => SelectedDownload is not null;
+    private bool HasSelection() => SelectedDownloads.Count > 0;
 
-    /// <summary>Double-click or Enter: opens a finished file.</summary>
+    /// <summary>Double-click or Enter: opens the selected finished files.</summary>
     [RelayCommand(CanExecute = nameof(CanOpenSelected))]
-    private Task OpenSelectedAsync() => SelectedDownload is { IsCompleted: true } d ? OpenFileAsync(d) : Task.CompletedTask;
+    private async Task OpenSelectedAsync()
+    {
+        foreach (var download in SelectedDownloads.Where(d => d.IsCompleted))
+            await OpenFileAsync(download);
+    }
 
-    private bool CanOpenSelected() => SelectedDownload?.IsCompleted == true;
+    private bool CanOpenSelected() => SelectedDownloads.Any(d => d.IsCompleted);
 
     [RelayCommand(CanExecute = nameof(HasSelection))]
-    private Task OpenSelectedFolderAsync() => SelectedDownload is { } d ? OpenFolderAsync(d) : Task.CompletedTask;
+    private Task OpenSelectedFolderAsync() => OpenFoldersAsync(SelectedDownloads);
 
     [RelayCommand(CanExecute = nameof(IsLoaded))]
     private Task PauseAllAsync() => RunAsync(m => m.PauseAllAsync());
@@ -462,28 +481,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     // ---- Actions on one download -----------------------------------------------------------
 
-    public Task PauseAsync(DownloadViewModel download) => RunAsync(m => m.PauseAsync(download.Id));
+    // A row's right-click menu acts on the whole selection when the row is part of it, as in a file manager.
 
-    public Task ResumeAsync(DownloadViewModel download) => RunAsync(m => m.ResumeAsync(download.Id));
+    public Task PauseAsync(DownloadViewModel download) => PauseAsync(RowsFor(download));
 
-    public async Task RemoveAsync(DownloadViewModel download)
+    public Task ResumeAsync(DownloadViewModel download) => ResumeAsync(RowsFor(download));
+
+    public Task RemoveAsync(DownloadViewModel download) => RemoveAsync(RowsFor(download));
+
+    public Task OpenFolderAsync(DownloadViewModel download) => OpenFoldersAsync(RowsFor(download));
+
+    /// <summary>Copies the links of the download, or of every selected download (one per line).</summary>
+    public Task CopyLinkAsync(DownloadViewModel download) =>
+        _dialogs.SetClipboardTextAsync(string.Join(Environment.NewLine, RowsFor(download).Select(d => d.Item.Url.ToString())));
+
+    /// <summary>Sets the own speed limit, in bytes per second (0 for unlimited), of the download or the selection.</summary>
+    public async Task SetSpeedLimitAsync(DownloadViewModel download, long bytesPerSecond)
     {
-        // A finished file is kept, so only unfinished downloads lose anything.
-        if (!download.IsCompleted)
-        {
-            string message = download.Item.DownloadedBytes > 0
-                ? $"Remove “{download.Name}”? The {Format.Bytes(download.Item.DownloadedBytes)} downloaded so far will be deleted."
-                : $"Remove “{download.Name}”?";
-            if (!await _dialogs.ConfirmAsync("Remove download", message, "Remove"))
-                return;
-        }
-
-        await RunAsync(m => m.RemoveAsync(download.Id), "Couldn't remove the download");
+        foreach (var each in RowsFor(download).Where(d => !d.IsCompleted))
+            await RunAsync(m => m.SetSpeedLimitAsync(each.Id, bytesPerSecond));
     }
 
-    /// <summary>Sets one download's own speed limit, in bytes per second (0 for unlimited).</summary>
-    public Task SetSpeedLimitAsync(DownloadViewModel download, long bytesPerSecond) =>
-        RunAsync(m => m.SetSpeedLimitAsync(download.Id, bytesPerSecond));
+    /// <summary>Asks for a speed limit for the download (or the selection) that isn't a preset; null if cancelled.</summary>
+    public Task<long?> AskForCustomSpeedLimitAsync(DownloadViewModel download, long current)
+    {
+        int count = RowsFor(download).Count(d => !d.IsCompleted);
+        return AskForCustomSpeedLimitAsync(count > 1 ? $"the {count} selected downloads" : $"“{download.Name}”", current);
+    }
 
     /// <summary>Asks the user for a speed limit that isn't a preset; null if they cancel.</summary>
     public async Task<long?> AskForCustomSpeedLimitAsync(string what, long current)
@@ -502,20 +526,187 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Message = $"Couldn't open “{Path.GetFileName(path)}”.";
     }
 
-    public async Task OpenFolderAsync(DownloadViewModel download)
+    private async Task PauseAsync(IReadOnlyList<DownloadViewModel> downloads)
     {
-        string folder = download.Item.FinalPath is { } path ? Path.GetDirectoryName(path)! : download.Item.DestinationDirectory;
-        if (!Directory.Exists(folder))
-            Message = $"The folder {folder} doesn't exist yet.";
-        else if (!await _dialogs.OpenFolderAsync(folder))
-            Message = $"Couldn't open {folder}.";
+        foreach (var download in downloads.Where(d => d.CanPause))
+            await RunAsync(m => m.PauseAsync(download.Id));
     }
 
-    public Task CopyLinkAsync(DownloadViewModel download) => _dialogs.SetClipboardTextAsync(download.Item.Url.ToString());
+    private async Task ResumeAsync(IReadOnlyList<DownloadViewModel> downloads)
+    {
+        foreach (var download in downloads.Where(d => d.CanResume))
+            await RunAsync(m => m.ResumeAsync(download.Id));
+    }
+
+    /// <summary>Removes downloads, asking first if any is unfinished (its partial file is deleted; finished files are kept).</summary>
+    private async Task RemoveAsync(IReadOnlyList<DownloadViewModel> downloads)
+    {
+        if (downloads.Count == 0)
+            return;
+
+        var unfinished = downloads.Where(d => !d.IsCompleted).ToList();
+        if (unfinished.Count > 0)
+        {
+            long downloaded = unfinished.Sum(d => d.Item.DownloadedBytes);
+            string what = downloads.Count == 1 ? $"“{downloads[0].Name}”" : $"{downloads.Count} downloads";
+            string message = downloaded > 0
+                ? $"Remove {what}? The {Format.Bytes(downloaded)} downloaded so far will be deleted."
+                : $"Remove {what}?";
+            if (!await _dialogs.ConfirmAsync(downloads.Count == 1 ? "Remove download" : "Remove downloads", message, "Remove"))
+                return;
+        }
+
+        foreach (var download in downloads)
+            await RunAsync(m => m.RemoveAsync(download.Id), "Couldn't remove the download");
+    }
+
+    private async Task OpenFoldersAsync(IReadOnlyList<DownloadViewModel> downloads)
+    {
+        var folders = downloads
+            .Select(d => d.Item.FinalPath is { } path ? Path.GetDirectoryName(path)! : d.Item.DestinationDirectory)
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (string folder in folders)
+        {
+            if (!Directory.Exists(folder))
+                Message = $"The folder {folder} doesn't exist yet.";
+            else if (!await _dialogs.OpenFolderAsync(folder))
+                Message = $"Couldn't open {folder}.";
+        }
+    }
+
+    // ---- Selection and sorting -------------------------------------------------------------
+
+    /// <summary>
+    /// The view reports every selected row on a tab (several can be picked with Ctrl or Shift). The first-clicked one
+    /// stays <see cref="SelectedCurrent"/> or <see cref="SelectedCompleted"/>.
+    /// </summary>
+    public void SetSelection(int tab, IReadOnlyList<DownloadViewModel> rows)
+    {
+        if (_reordering)
+            return;
+        if (tab == CompletedTab)
+            _completedSelection = [.. rows];
+        else
+            _currentSelection = [.. rows];
+        OnSelectionChanged();
+    }
+
+    /// <summary>The rows a right-click on this one acts on: the whole selection if it's part of it, otherwise just it.</summary>
+    private IReadOnlyList<DownloadViewModel> RowsFor(DownloadViewModel row)
+    {
+        var selection = SelectionFor(CompletedDownloads.Contains(row) ? CompletedTab : CurrentTab);
+        return selection.Contains(row) ? selection : [row];
+    }
+
+    private static List<DownloadViewModel> SelectionOn(
+        IEnumerable<DownloadViewModel> list, IReadOnlyList<DownloadViewModel> selection, DownloadViewModel? first) =>
+        [.. list.Where(row => row == first || selection.Contains(row))];
+
+    partial void OnSelectedTabChanged(int value) => OnSelectionChanged();
+
+    partial void OnSelectedCurrentChanged(DownloadViewModel? value)
+    {
+        if (_reordering)
+            return; // Put back once the rows have moved.
+
+        // Picking one row on its own (as a plain click does) replaces the selection.
+        if (value is null || !_currentSelection.Contains(value))
+            _currentSelection = [];
+        OnSelectionChanged();
+    }
+
+    partial void OnSelectedCompletedChanged(DownloadViewModel? value)
+    {
+        if (_reordering)
+            return;
+        if (value is null || !_completedSelection.Contains(value))
+            _completedSelection = [];
+        OnSelectionChanged();
+    }
+
+    private void OnSelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedDownload));
+        OnPropertyChanged(nameof(SelectedDownloads));
+        OnPropertyChanged(nameof(SelectionText));
+        OnPropertyChanged(nameof(CanLimitSelected));
+        PauseSelectedCommand.NotifyCanExecuteChanged();
+        ResumeSelectedCommand.NotifyCanExecuteChanged();
+        RemoveSelectedCommand.NotifyCanExecuteChanged();
+        OpenSelectedCommand.NotifyCanExecuteChanged();
+        OpenSelectedFolderCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnSortChanged(ObservableCollection<DownloadViewModel> list, DownloadColumns columns)
+    {
+        Sort(list, columns);
+        SaveSettings(list == CurrentDownloads
+            ? Settings with { CurrentSort = columns.SortSetting }
+            : Settings with { CompletedSort = columns.SortSetting });
+    }
+
+    /// <summary>Remembers the column widths, once the user has finished dragging a boundary.</summary>
+    public void SaveColumnWidths() => SaveSettings(Settings with
+    {
+        CurrentColumnWidths = CurrentColumns.WidthSetting,
+        CompletedColumnWidths = CompletedColumns.WidthSetting,
+    });
+
+    /// <summary>
+    /// Rows of a tab's list (<see cref="CurrentTab"/> or <see cref="CompletedTab"/>) were moved to keep it sorted. A
+    /// list forgets the selected rows that move, so the window selects <see cref="SelectionFor"/> that tab again.
+    /// </summary>
+    public event EventHandler<int>? Reordered;
+
+    /// <summary>Every selected row on a tab, in list order.</summary>
+    public IReadOnlyList<DownloadViewModel> SelectionFor(int tab) => tab == CompletedTab
+        ? SelectionOn(CompletedDownloads, _completedSelection, SelectedCompleted)
+        : SelectionOn(CurrentDownloads, _currentSelection, SelectedCurrent);
+
+    /// <summary>
+    /// Puts the rows in order, moving only the ones out of place. The selection is kept: while rows move, the list
+    /// reports them deselected, which is ignored.
+    /// </summary>
+    private void Sort(ObservableCollection<DownloadViewModel> list, DownloadColumns columns)
+    {
+        var sorted = list.Order(Comparer<DownloadViewModel>.Create(columns.Compare)).ToList();
+        if (sorted.SequenceEqual(list))
+            return;
+
+        bool completed = list == CompletedDownloads;
+        var (first, selection) = completed ? (SelectedCompleted, _completedSelection) : (SelectedCurrent, _currentSelection);
+        _reordering = true;
+        try
+        {
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                if (!ReferenceEquals(list[i], sorted[i]))
+                    list.Move(list.IndexOf(sorted[i]), i);
+            }
+        }
+        finally
+        {
+            _reordering = false;
+        }
+
+        if (completed)
+        {
+            SelectedCompleted = first;
+            _completedSelection = selection;
+        }
+        else
+        {
+            SelectedCurrent = first;
+            _currentSelection = selection;
+        }
+
+        OnSelectionChanged();
+        Reordered?.Invoke(this, completed ? CompletedTab : CurrentTab);
+    }
 
     // ---- Updates from the manager ----------------------------------------------------------
 
-    /// <summary>Adds or updates a row. A download that has just finished moves to the top of the Completed tab.</summary>
+    /// <summary>Adds or updates a row. A download that has just finished moves to the Completed tab.</summary>
     internal void OnAddedOrChanged(DownloadItem item)
     {
         if (Find(item.Id) is { } row)
@@ -526,31 +717,53 @@ public sealed partial class MainWindowViewModel : ObservableObject
             NotifyIfFinishedOrFailed(row, before);
             if (!wasCompleted && row.IsCompleted)
             {
+                _currentSelection = [.. _currentSelection.Where(r => r != row)];
                 if (SelectedCurrent == row)
                     SelectedCurrent = null;
                 CurrentDownloads.Remove(row);
                 CompletedDownloads.Insert(0, row);
+                Sort(CompletedDownloads, CompletedColumns);
+            }
+            else if (row.IsCompleted)
+            {
+                ResortAfterChange(CompletedDownloads, CompletedColumns, statusChanged: false);
+            }
+            else
+            {
+                ResortAfterChange(CurrentDownloads, CurrentColumns, statusChanged: row.Status != before);
             }
 
-            if (row == SelectedDownload)
-            {
-                PauseSelectedCommand.NotifyCanExecuteChanged();
-                ResumeSelectedCommand.NotifyCanExecuteChanged();
-                OpenSelectedCommand.NotifyCanExecuteChanged();
-                OnPropertyChanged(nameof(CanLimitSelected));
-            }
+            if (SelectedDownloads.Contains(row))
+                OnSelectionChanged();
         }
         else
         {
             row = new DownloadViewModel(item, this);
             if (row.IsCompleted)
+            {
                 CompletedDownloads.Insert(0, row);
+                Sort(CompletedDownloads, CompletedColumns);
+            }
             else
+            {
                 CurrentDownloads.Add(row);
+                Sort(CurrentDownloads, CurrentColumns);
+            }
+
             NotifyIfFinishedOrFailed(row, before: null); // A small file may finish before we hear it was added.
         }
 
         RefreshSummary();
+    }
+
+    /// <summary>
+    /// Re-sorts after a row changed, unless the list is sorted by something that changes with every progress report
+    /// and the download didn't start, stop or finish: rows jumping about every second would be hard to follow.
+    /// </summary>
+    private void ResortAfterChange(ObservableCollection<DownloadViewModel> list, DownloadColumns columns, bool statusChanged)
+    {
+        if (statusChanged || columns.SortColumn is { ChangesOften: false })
+            Sort(list, columns);
     }
 
     private void OnRemoved(Guid id)

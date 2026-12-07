@@ -24,7 +24,7 @@ public sealed class DownloadViewModel : ObservableObject
         CopyLinkCommand = new AsyncRelayCommand(() => owner.CopyLinkAsync(this));
         _speedLimit = new SpeedLimitMenu(
             limit => owner.SetSpeedLimitAsync(this, limit),
-            current => owner.AskForCustomSpeedLimitAsync($"“{Name}”", current));
+            current => owner.AskForCustomSpeedLimitAsync(this, current));
         _speedLimit.Show(item.SpeedLimit);
     }
 

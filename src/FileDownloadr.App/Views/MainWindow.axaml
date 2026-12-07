@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:FileDownloadr.App.ViewModels"
+        xmlns:local="using:FileDownloadr.App.Views"
         x:Class="FileDownloadr.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="FileDownloadr"
@@ -34,6 +35,18 @@
         <Style Selector="ListBox.downloads > ListBoxItem">
             <Setter Property="Padding" Value="14,8" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <!-- Column headers: plain text that sorts the list when clicked. -->
+        <Style Selector="Button.columnHeader">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+        </Style>
+        <!-- The boundary between two column headers shows a line while the pointer is over it. -->
+        <Style Selector="Border.columnGrip:pointerover > Border">
+            <Setter Property="Background" Value="{StaticResource DividerBrush}" />
         </Style>
         <Style Selector="TabControl#Tabs">
             <Setter Property="Padding" Value="0" />
@@ -205,6 +218,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SummaryText}" />
                     <TextBlock Text="{Binding TotalSpeedText}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding SelectionText}" Opacity="0.75" />
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -231,22 +245,17 @@
                 </TabItem.Header>
 
                 <Grid RowDefinitions="Auto,*">
-                    <!-- The header and every row have the same columns. -->
-                    <Grid Grid.Row="0" ColumnDefinitions="*,170,170,120,90,100" Margin="22,10,22,4">
-                        <TextBlock Grid.Column="0" Classes="secondary" Text="Name" />
-                        <TextBlock Grid.Column="1" Classes="secondary" Text="Size" />
-                        <TextBlock Grid.Column="2" Classes="secondary" Text="Progress" />
-                        <TextBlock Grid.Column="3" Classes="secondary" Text="Speed" Margin="16,0,0,0" />
-                        <TextBlock Grid.Column="4" Classes="secondary" Text="Time left" />
-                        <TextBlock Grid.Column="5" Classes="secondary" Text="Status" />
-                    </Grid>
+                    <!-- The header and every row share the columns: click a header to sort, drag a boundary to resize. -->
+                    <local:ColumnHeaderRow x:Name="CurrentHeader" Grid.Row="0" Columns="{Binding CurrentColumns}" Margin="26,6,26,2" />
 
                     <ListBox Grid.Row="1" x:Name="CurrentList" Classes="downloads" Background="Transparent" Margin="8,0"
+                             SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ItemsSource="{Binding CurrentDownloads}" SelectedItem="{Binding SelectedCurrent}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:DownloadViewModel">
-                                <Grid ColumnDefinitions="*,170,170,120,90,100" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
-                                    <Grid.ContextMenu>
+                                <local:ColumnsPanel Columns="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).CurrentColumns}"
+                                                    Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                                    <local:ColumnsPanel.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="Resume" Command="{Binding ResumeCommand}" />
                                             <MenuItem Header="Pause" Command="{Binding PauseCommand}" />
@@ -259,30 +268,30 @@
                                             <Separator />
                                             <MenuItem Header="Remove" Command="{Binding RemoveCommand}" />
                                         </ContextMenu>
-                                    </Grid.ContextMenu>
+                                    </local:ColumnsPanel.ContextMenu>
 
-                                    <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <StackPanel local:ColumnsPanel.Column="0" Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Text="{Binding Detail}" Classes="secondary" Classes.error="{Binding IsFailed}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock local:ColumnsPanel.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                                    <StackPanel local:ColumnsPanel.Column="2" Spacing="3" VerticalAlignment="Center">
                                         <ProgressBar Value="{Binding Progress}" Maximum="100" MinWidth="0"
                                                      IsIndeterminate="{Binding IsIndeterminate}"
                                                      Classes.failed="{Binding IsFailed}"
                                                      Classes.inactive="{Binding IsInactive}" />
                                         <TextBlock Text="{Binding PercentText}" Classes="secondary" />
                                     </StackPanel>
-                                    <StackPanel Grid.Column="3" Spacing="2" Margin="16,0,0,0" VerticalAlignment="Center">
+                                    <StackPanel local:ColumnsPanel.Column="3" Spacing="2" Margin="16,0,0,0" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding SpeedText}" />
                                         <TextBlock Text="{Binding LimitText}" Classes="secondary"
                                                    IsVisible="{Binding LimitText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     </StackPanel>
-                                    <TextBlock Grid.Column="4" Text="{Binding TimeLeftText}" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="5" Text="{Binding StatusText}" VerticalAlignment="Center"
+                                    <TextBlock local:ColumnsPanel.Column="4" Text="{Binding TimeLeftText}" VerticalAlignment="Center" />
+                                    <TextBlock local:ColumnsPanel.Column="5" Text="{Binding StatusText}" VerticalAlignment="Center"
                                                Classes.error="{Binding IsFailed}" />
-                                </Grid>
+                                </local:ColumnsPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -308,18 +317,16 @@
                 </TabItem.Header>
 
                 <Grid RowDefinitions="Auto,*">
-                    <Grid Grid.Row="0" ColumnDefinitions="*,140,200" Margin="22,10,22,4">
-                        <TextBlock Grid.Column="0" Classes="secondary" Text="Name" />
-                        <TextBlock Grid.Column="1" Classes="secondary" Text="Size" />
-                        <TextBlock Grid.Column="2" Classes="secondary" Text="Finished" />
-                    </Grid>
+                    <local:ColumnHeaderRow x:Name="CompletedHeader" Grid.Row="0" Columns="{Binding CompletedColumns}" Margin="26,6,26,2" />
 
                     <ListBox Grid.Row="1" x:Name="CompletedList" Classes="downloads" Background="Transparent" Margin="8,0"
+                             SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ItemsSource="{Binding CompletedDownloads}" SelectedItem="{Binding SelectedCompleted}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:DownloadViewModel">
-                                <Grid ColumnDefinitions="*,140,200" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
-                                    <Grid.ContextMenu>
+                                <local:ColumnsPanel Columns="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).CompletedColumns}"
+                                                    Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                                    <local:ColumnsPanel.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="Open" Command="{Binding OpenFileCommand}" FontWeight="SemiBold" />
                                             <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}" />
@@ -327,9 +334,9 @@
                                             <MenuItem Header="Copy link" Command="{Binding CopyLinkCommand}" />
                                             <MenuItem Header="Remove from list" Command="{Binding RemoveCommand}" />
                                         </ContextMenu>
-                                    </Grid.ContextMenu>
+                                    </local:ColumnsPanel.ContextMenu>
 
-                                    <DockPanel Grid.Column="0" Margin="0,0,16,0">
+                                    <DockPanel local:ColumnsPanel.Column="0" Margin="0,0,16,0">
                                         <PathIcon DockPanel.Dock="Left" Data="{StaticResource DoneIcon}" Width="18" Height="18"
                                                   Foreground="{StaticResource SuccessBrush}" Margin="0,0,12,0" VerticalAlignment="Center" />
                                         <StackPanel Spacing="2" VerticalAlignment="Center">
@@ -337,9 +344,9 @@
                                             <TextBlock Text="{Binding Detail}" Classes="secondary" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DockPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Text="{Binding FinishedText}" VerticalAlignment="Center" />
-                                </Grid>
+                                    <TextBlock local:ColumnsPanel.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                                    <TextBlock local:ColumnsPanel.Column="2" Text="{Binding FinishedText}" VerticalAlignment="Center" />
+                                </local:ColumnsPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>

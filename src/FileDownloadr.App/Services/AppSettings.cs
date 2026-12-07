@@ -27,6 +27,16 @@ public sealed record AppSettings
     /// <summary>The user has been told, once, that closing the window leaves the app running.</summary>
     public bool TrayHintShown { get; init; }
 
+    /// <summary>How each tab's list is sorted, such as "size descending"; null for the usual order.</summary>
+    public string? CurrentSort { get; init; }
+
+    public string? CompletedSort { get; init; }
+
+    /// <summary>Each tab's column widths, such as "size=170;speed=120".</summary>
+    public string? CurrentColumnWidths { get; init; }
+
+    public string? CompletedColumnWidths { get; init; }
+
     /// <summary>Corrects values a hand-edited or older settings file may have got wrong.</summary>
     public AppSettings Normalised() => this with
     {
