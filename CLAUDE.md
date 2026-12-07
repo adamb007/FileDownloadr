@@ -19,7 +19,8 @@ FileDownloadr must never circumvent technical protection measures. This is a leg
   decrypting). Stream code calls `ContentProtection.EnsureAllowed` on each result, which throws
   `ContentProtectedException` (never retried) for anything but `Clear`. Unknown formats are `Uncertain`, so a new
   format needs its own rules and samples (`tests/.../Streams`) before it can be downloaded. Parsers call the check
-  themselves before reading anything (as `HlsPlaylist.Parse` does), so a parsed playlist has always passed it.
+  themselves before reading anything (as `HlsPlaylist.Parse` and `DashManifest.Parse` do), so a parsed playlist or
+  manifest has always passed it. The own-format joiner (`StreamJoiner`) checks every piece again too.
 - If a requested feature would weaken this, refuse and explain why.
 
 ## Non-negotiable rule 2: least reprocessing
@@ -55,8 +56,15 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
                           Hls/: HlsLinks (is a link a stream), playlist parsing (HlsPlaylist.Parse runs the check first), HlsVariantSelector,
                           HlsDecryption (AES-128), HlsDownloader (PlanAsync picks the quality; DownloadAsync saves
                           checked segments into a folder per track, ready for remuxing)
+                          Dash/: DashLinks, DashManifest.Parse (runs the check first; DashManifestParser, DashModels),
+                          DashSegments (templates, timelines, lists; sidx via Mp4/SegmentIndex, WebM Cues via
+                          WebMIndex), DashSelector, DashDownloader (PlanAsync / DownloadAsync like HlsDownloader)
+                          Shared by both: StreamFetcher (fetch, check, save a piece), SavedSegmentList (segments.txt),
+                          SavedStream (what was saved, handed to the joiners), StreamQuality (a choice to offer)
                           StreamRemuxer: segments to one file; Mp4/ reads fragmented MP4 and writes ordinary MP4;
-                          Ts/ reads MPEG-TS and packed audio (TsDemuxer, H264, AudioFrames, TsReader)
+                          Ts/ reads MPEG-TS and packed audio (TsDemuxer, H264, AudioFrames, TsReader); Matroska/
+                          reads WebM and writes WebM/MKV (Ebml, WebMReader, MatroskaWriter, MatroskaCodecs)
+                          StreamJoiner: the stream's own format instead (pieces joined as sent, audio as a second file)
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
                           downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
@@ -95,7 +103,7 @@ Key engine behaviour:
 - Names already taken: the engine never overwrites unless `DownloadRequest.WhenFileExists` (asked when the download
   is added, if the name is taken) answers `Replace`. That is saved as `DownloadState.ReplaceExisting` and applied only
   once the download has finished; if the file can't be replaced, the download gets a numbered name instead.
-- Streams (`HlsDownloader`): segments are fetched whole into memory (up to `MaxSegmentBytes`), decrypted, checked, then
+- Streams (`HlsDownloader`, `DashDownloader`, both through `StreamFetcher`): segments are fetched whole into memory (up to `MaxSegmentBytes`), decrypted, checked, then
   written to `<sequence>.seg` via a `.tmp` file, so a saved segment has always passed the check and a rerun skips it.
   It uses the engine's `HttpClient`, options and overall `SpeedLimiter`, and the same `RetryPolicy` as file downloads.
 - Remuxing (`StreamRemuxer`): reads every init and media segment again (checking each for protection), collects each
@@ -106,10 +114,21 @@ Key engine behaviour:
   parameter sets go into the sample entry, ADTS headers are dropped; nothing else changes) and timed on one 90 kHz
   timeline per track (33-bit wrap, a discontinuity carries on from the previous segment's end, audio follows its
   timestamps only across a real gap). Other formats should turn their input into `Mp4OutputTrack`s (samples pointing
-  into files) and reuse the writer. `StreamRemuxer.EnsureCanSave(plan)` refuses before downloading what can't be saved. Tests read the output
-  back with `Mp4Inspector`, which works every sample out from the tables independently of the app's reader.
+  into files) and reuse the writer. `StreamCodecs` picks `.mp4`, `.webm` or `.mkv` from the codecs; for the last two
+  the same tracks go to `MatroskaWriter` instead (WebM input is read by `WebMReader`/`WebMInput`; blocks keep their
+  bytes, timestamps and keyframe flags; cues so the file seeks). `StreamRemuxer.EnsureCanSave(plan)` refuses before
+  downloading what can't be saved (only Dolby Vision outside MP4 for now). Tests read the output back with
+  `Mp4Inspector`, which works every sample out from the tables independently of the app's reader, and with an
+  independent Matroska reader for WebM/MKV.
+- Own format (`StreamOutput.Original`, from `AppSettings.StreamOutput` / CLI `--keep-format`; default `Remux`):
+  `StreamJoiner` checks every piece again and joins each track's pieces byte for byte (an init written again where it
+  changes): `.ts`, fragmented `.mp4` (`.m4a` if audio only), `.webm`, or packed audio by codec. A separate audio track
+  becomes a second file beside the main one (`FinishedFiles.MoveBeside`). The extension is guessed when the download is
+  added (`OriginalExtensionAsync` / `DashStreamPlan.OriginalExtension`); if the file written differs, `StreamRun`
+  renames the download and drops a "replace" that was agreed for the guessed name.
 - Streams in the queue: `DownloadEngine.CreateAsync` treats a `.m3u8` link, or one the server calls an HLS playlist
-  (`HlsLinks`; not `audio/x-mpegurl`, also used for plain M3U lists), as a stream: it plans it (asking
+  (`HlsLinks`; not `audio/x-mpegurl`, also used for plain M3U lists), or a `.mpd` link or `application/dash+xml`
+  (`DashLinks`; `StreamDownload.Format`, and the chosen representations by `DashRepresentationKey`), as a stream: it plans it (asking
   `DownloadRequest.ChooseStreamQuality` when several qualities can be saved), refuses protected or unsaveable streams
   there, and saves `DownloadState.Stream` (the chosen playlists, live/stopped flags, progress; the `stream` column).
   `RunAsync` then runs a `StreamRun`: segments into `temp/streams/<id>` (each track's `segments.txt` lists what is saved
@@ -117,7 +136,8 @@ Key engine behaviour:
   `.part` file, then the same move into place as files (`FinishedFiles`). Its progress carries `StreamStage`
   (Downloading, Recording, Joining) and an estimated total from the pieces so far (none while recording); stage changes
   are reported at once. `DownloadManager.StopRecordingAsync` stops a live recording (saved, so a paused one is put back
-  in the queue to be joined rather than recorded further). Removing a stream deletes its work folder too.
+  in the queue to be joined rather than recorded further). Removing a stream deletes its work folder too. Live DASH
+  works out which pieces exist from the engine's `StreamClock` (a `TimeProvider`, set by tests).
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 
@@ -127,8 +147,9 @@ Key engine behaviour:
 - Core library code uses `ConfigureAwait(false)` (the Avalonia UI will have a synchronisation context).
 - Warnings are errors (`Directory.Build.props`). Keep the build clean.
 - Build: `dotnet build`. Test: `dotnet test`. Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
-  the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>` (a `.m3u8` link is downloaded as a stream and
-  remuxed; `--max-height 720` picks a smaller quality). The app and the CLI share their data folder.
+  the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>` (a `.m3u8` or `.mpd` link is downloaded as a stream
+  and remuxed; `--max-height 720` picks a smaller quality, `--record-seconds 30` stops a live recording, `--keep-format`
+  saves the stream's own format). The app and the CLI share their data folder.
 - App: the engine asks its questions (`WhenFileExists`, `ChooseStreamQuality`) from a background thread, so
   `AddDownloadViewModel` runs them on the UI thread it was started from (`OnUiAsync`); dialogs and bound properties
   must only be touched there. A stream's qualities are shown in the Add dialog and Add is clicked again to choose one

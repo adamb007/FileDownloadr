@@ -12,24 +12,29 @@ any column (click the header), their columns can be resized by dragging, and sev
 or Shift) and paused, resumed, removed, opened or limited together. Downloads to the download folder are sorted into
 subfolders by file type (Compressed, Documents, Music, Pictures, Programs, Video; editable in Settings, and can be
 switched off). When a download's name is already taken, the user's preference decides: keep both (the download gets a
-number), replace the file once the download finishes, or ask when adding. Phase 3 has started with the
-content-protection check (`Core/Streams/ContentProtection`), which every stream download will go through: HLS
-playlists, DASH manifests, and MP4/CMAF, MPEG-TS, WebM and packed-audio segments. HLS playlists can be read
-(`Core/Streams/Hls`, only after passing the check), the best quality chosen (preferring MP4 codecs for the same
-picture) with its audio track in the user's language and its subtitles. `HlsDownloader` downloads the chosen
-quality's segments (and its separate audio) several at once into a folder, decrypting AES-128 and checking every
-segment before it is saved; running it again fetches only what is missing, and live streams are recorded until they
-end or recording is stopped. `StreamRemuxer` joins fragmented MP4 / CMAF, MPEG-TS and packed-audio segments into one ordinary `.mp4`
-(separate audio and video merged, every frame copied as it is, checked for protection again); streams that would need
-WebM or MKV are refused before downloading. Streams are in the queue and the app: a `.m3u8` link (or one the server
-calls an HLS playlist) added in the app shows its qualities in the Add Download dialog, best first, and the one chosen
-is downloaded with progress (an estimated size), pause/resume (also across restarts), Recording and Joining shown in
-the list, Stop recording for live streams (the toolbar and the row menu), and saved as an `.mp4` in the usual folder
-and history. A protected stream, or one that can't be saved yet, is refused in the dialog. The command-line tool
-downloads a `.m3u8` link the same way (`--max-height` to pick a smaller quality); Apple's fMP4 test stream and Mux's
-MPEG-TS test stream (Big Buck Bunny, H.264 + AAC, 184p and 720p, through the CLI and through the queue) came out
-playable and seekable in Windows. 613 tests pass (`dotnet test`: 483 engine, 130 app) and the build has no warnings.
-**Next step:** DASH (MPD parsing and representation selection), then WebM output.
+number), replace the file once the download finishes, or ask when adding. Phase 3 (streams) is
+nearly complete. Every stream download goes through the content-protection check (`Core/Streams/ContentProtection`):
+HLS playlists and DASH manifests before anything in them is read, and every MP4/CMAF, MPEG-TS, WebM and packed-audio
+piece before it is saved and again as it is joined. HLS (`Core/Streams/Hls`: `.m3u8` links, AES-128 with an identity
+key) and DASH (`Core/Streams/Dash`: `.mpd` links; SegmentTemplate with numbers or timelines, SegmentList, and
+SegmentBase files cut up by their `sidx` or WebM Cues; multi-period; live manifests timed by the clock or UTCTiming)
+are read, the best quality chosen (MP4 codecs first for the same picture, audio in the user's language), and their
+pieces fetched several at once through the engine's connections, retries and speed limits (`StreamFetcher`); running
+again fetches only what is missing, and live streams are recorded until they end or recording is stopped.
+`StreamRemuxer` joins the pieces into one file, copying every frame as it is: `.mp4` for MP4 codecs, `.webm` for
+VP8/VP9/AV1 with Opus/Vorbis and `.mkv` for other mixes (its own Matroska writer, `Core/Streams/Matroska`, with cues
+so it seeks), from fragmented MP4, MPEG-TS, packed audio or WebM. Or, if the user prefers (Settings > Streams, CLI
+`--keep-format`), `StreamJoiner` saves the stream in its own format, its pieces joined exactly as sent (`.ts`,
+fragmented `.mp4` with separate audio as `.m4a` beside it, `.webm`, `.aac`...). In the app a stream link shows its
+qualities in the Add Download dialog, and the one chosen is downloaded with progress (an estimated size),
+pause/resume (also across restarts), Recording and Joining shown in the list, Stop recording for live streams, and
+saved in the usual folder and history; a protected stream is refused in the dialog. The command-line tool downloads
+`.m3u8` and `.mpd` links the same way (`--max-height`, `--record-seconds`, `--keep-format`). Checked in Windows: Apple's
+fMP4 and Mux's MPEG-TS HLS test streams (also as a `.ts` in their own format), Akamai's Big Buck Bunny DASH stream (as
+`.mp4`, and as `.mp4` + `.m4a` in its own format), Shaka's Angel One and a SegmentBase on-demand stream, DASH-IF's
+live test streams (template and timeline) recorded and stopped, an H.264/AAC stream forced into MKV, and real WebM
+files re-muxed. 789 tests pass (`dotnet test`: 652 engine, 137 app) and the build has no warnings.
+**Next step:** subtitles saved alongside (`.vtt` / `.srt`), then HEVC in MPEG-TS.
 
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
@@ -58,7 +63,8 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   choice, the same picture with other audio listed once), the link fixed while one is chosen, the one chosen saved as
   an `.mp4`, cancelling while choosing, a protected stream refused in the dialog, a live recording shown as Recording
   and saved by Stop recording from the toolbar, and what a stream's row says while downloading, joining, recording,
-  paused or stopping
+  paused or stopping; the same for DASH links (qualities, a protected manifest, a live recording); the Streams setting
+  (one video file, or the stream's own format: saved by name, used for streams added after it, hand edits checked)
 - The real windows rendered headless with Skia, checking what they show (both tabs, the drop-down menus and the
   right-click speed limit menu, clicking a column header to sort, dragging a column boundary with the mouse (the rows
   follow), Ctrl+click selecting a second row and the selection kept when rows are re-sorted, the When done menu,
@@ -100,19 +106,49 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   recording again keeping what the playlist no longer lists (the saved list of segments, used up to any damage), a
   quality asked for only when there is a choice of ones that can be saved
 - Streams in the queue (`StreamQueueTests`, a real stream built in the tests): a `.m3u8` link saved as one `.mp4` in the
-  best quality (temporary pieces gone, history kept), the quality chosen saved and WebM-only ones not offered, not
-  choosing adding nothing, a link the server calls a playlist saved as a stream and a plain `.m3u` list saved as a file,
-  protected and WebM-only streams refused when added, pause and resume fetching nothing twice, a live recording saved
+  best quality (temporary pieces gone, history kept), the quality chosen saved (VP9/Opus offered and saved as `.webm`,
+  Dolby Vision with Opus not offered), not choosing adding nothing, a link the server calls a playlist saved as a stream
+  and a plain `.m3u` list saved as a file, protected streams and ones that can't be saved refused when added, a stream
+  whose playlist doesn't list its codecs renamed to the file written (never replacing a file not agreed to), pause and resume fetching nothing twice, a live recording saved
   when stopped, a paused recording keeping what it recorded after the playlist moved on, carrying on after a restart,
   removing deleting the pieces, a failure kept for retrying, Stop recording ignored for finished streams; stream names
-  from links (`HlsLinkTests`)
+  from links (`HlsLinkTests`); the same for DASH (`DashQueueTests`: a `.mpd` link or `application/dash+xml`, a plain XML
+  file still saved as a file, a protected manifest refused before anything else is fetched, live recordings by the
+  engine's clock)
+- Streams saved in their own format (`StreamJoinerTests`, `StreamOutputTests`): MPEG-TS joined byte for byte into a
+  `.ts`, fragmented MP4 starting with its init (written again where it changes) and separate audio as an `.m4a` beside
+  it (HLS and DASH), packed audio named by its codec, every piece checked for protection again, a track mixing formats
+  refused, names already taken numbered alike for both files, a format other than the one guessed renaming the file
+  (a "replace" for the guessed name not carried over), the choice kept across a restart
+- DASH manifests (`DashManifestTests`, `DashSelectorTests`): periods, adaptation sets and representations with
+  inheritance, BaseURL at every level after redirects, every template identifier, timelines (repeats, numbers, `r=-1`
+  up to now), durations, segment lists, a representation that is one file, periods timed, dynamic manifests, reasons a
+  manifest can't be read, trick-mode and image sets; a protected manifest refused before anything is read (even one
+  otherwise unreadable, a key ID alone); ranking (picture, frame rate, MP4 codecs, bit rate), audio by language, role
+  and the video's codec family (commentary last), audio-only streams, a maximum height, finding the chosen
+  representation again by id or by position and closest picture
+- DASH downloads (`DashDownloaderTests`): the best quality and its audio joined with every sample, the quality chosen,
+  on-demand files cut up by their `sidx` (an index of indexes followed) or a WebM file by its Cues into whole clusters,
+  segment lists, links resolved after redirects and `Location`, running again fetching only what is missing, live
+  recording from near the live edge (by the clock for templates), recording again keeping what the manifest dropped,
+  live streams that end, have a known end or stop changing, a period change as a discontinuity, a manifest turning
+  protected on reload, protected init segments and pieces refused with nothing saved
 - Remuxing fragmented MP4 (built CMAF segments, read back by an independent reader in the tests): separate audio and
   video merged with every sample's bytes, duration, composition offset and sync flag kept, the header first and the
   tracks interleaved by time; one init with both tracks, fragments whose data follows the one before, values left to
   the fragment header or the init segment; a new init after a discontinuity (a second codec description, another
   timescale); edit lists kept and a later-starting track delayed; negative composition offsets; 64-bit offsets;
-  subtitle tracks left out; protected init and media segments refused again; WebM codecs and damaged segments
-  refused with a reason
+  subtitle tracks left out; protected init and media segments refused again; codecs that can't be carried over and
+  damaged segments refused with a reason
+- Remuxing to WebM/MKV (WebM segments built element by element; output read back by an independent Matroska reader
+  that checks the Segment size, SeekHead, cues pointing at keyframes in real clusters): VP9 + Opus WebM segments and
+  VP9/Opus fMP4 to `.webm` (OpusHead from dOps, CodecDelay/SeekPreRoll, VP9 features and colour), H.264 with B-frames +
+  Opus and MPEG-TS + Opus to `.mkv` (blocks identical to the MP4's samples), AV1 + AAC staying MP4 and AV1 + Opus
+  WebM, every block's bytes, timestamps and keyframe flags, a new init after a discontinuity carrying on the timeline, a
+  changed configuration refused, a later-starting track, laced blocks and BlockGroups (BlockDuration, DiscardPadding),
+  a whole file in one piece, 8-byte sizes; protected WebM inits, media and EncryptedBlocks refused again, a cluster cut
+  across pieces and damaged clusters refused; codec mapping (Opus mapping families, AAC/MP3/AC-3/E-AC-3/FLAC, HEVC
+  with pixel aspect and colour, unknown codecs named)
 - Remuxing MPEG-TS (segments built packet by packet in the tests, H.264 parameter sets written bit by bit): H.264 and
   AAC with every picture and frame copied exactly (start codes to lengths, parameter sets moved to the sample entry,
   ADTS headers left out), composition offsets and the first picture shown starting the track, audio frames spanning
@@ -125,7 +161,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
   skipped, history add/replace/remove, the file not held open, many saves at once from several objects, a damaged
-  file kept aside, a newer schema left alone, version 1 and 2 databases upgraded, a stream download's state round-tripping, write failures reported as `IOException`, importing the old JSON files
+  file kept aside, a newer schema left alone, version 1 and 2 databases upgraded, HLS and DASH stream states round-tripping, write failures reported as `IOException`, importing the old JSON files
   once (unreadable ones left in place)
 - Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
 - Connection limits: extra connections step aside on 429 or when out of retries; the last one keeps retrying
@@ -177,13 +213,14 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] HLS: master/media playlists, variant selection (best quality by default, MP4-compatible codecs preferred), AES-128 (identity key format only)
 - [x] HLS download: fetch the chosen playlists (live ones until they end), segments and keys
 - [x] Streams in the queue and the app (choosing the quality, progress, pause/resume, stop recording)
-- [ ] DASH: MPD parsing, representation selection
+- [x] DASH: MPD parsing, representation selection, download (templates, timelines, lists, sidx/Cues), live recording
 - [x] Parallel chunk download reusing the engine (its connections, retry rules and speed limits)
-- [ ] Built-in pure C# remuxing, never re-encoding:
+- [x] Built-in pure C# remuxing, never re-encoding:
   - [x] fMP4/CMAF segments → `.mp4` (merge separate audio/video tracks)
   - [x] MPEG-TS segments → `.mp4` (H.264; AAC, MP3, AC-3, E-AC-3 up to 5.1), and packed audio (HEVC in TS not yet)
-  - [ ] WebM segments (VP8/VP9/AV1 + Opus/Vorbis) → `.webm`
-  - [ ] `.mkv` fallback for codec mixes that fit neither
+  - [x] WebM segments (VP8/VP9/AV1 + Opus/Vorbis) → `.webm` (also VP9/Opus/AV1 from fMP4)
+  - [x] `.mkv` fallback for codec mixes that fit neither
+- [x] Saving a stream in its own format instead (setting; pieces joined as sent, separate audio beside the video)
 - [ ] Subtitles saved alongside as `.vtt` / `.srt`
 
 ## Phase 4: Licensing
