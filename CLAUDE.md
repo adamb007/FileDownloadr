@@ -20,7 +20,9 @@ FileDownloadr must never circumvent technical protection measures. This is a leg
   `ContentProtectedException` (never retried) for anything but `Clear`. Unknown formats are `Uncertain`, so a new
   format needs its own rules and samples (`tests/.../Streams`) before it can be downloaded. Parsers call the check
   themselves before reading anything (as `HlsPlaylist.Parse` and `DashManifest.Parse` do), so a parsed playlist or
-  manifest has always passed it. The own-format joiner (`StreamJoiner`) checks every piece again too.
+  manifest has always passed it. The own-format joiner (`StreamJoiner`) and `SubtitleWriter` check every piece again
+  too. Text subtitles (WebVTT, TTML) are clear only when they really are one (`Protection/SubtitleText`); a protected
+  subtitle track refuses the whole download, like any other.
 - If a requested feature would weaken this, refuse and explain why.
 
 ## Non-negotiable rule 2: least reprocessing
@@ -62,9 +64,11 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
                           Shared by both: StreamFetcher (fetch, check, save a piece), SavedSegmentList (segments.txt),
                           SavedStream (what was saved, handed to the joiners), StreamQuality (a choice to offer)
                           StreamRemuxer: segments to one file; Mp4/ reads fragmented MP4 and writes ordinary MP4;
-                          Ts/ reads MPEG-TS and packed audio (TsDemuxer, H264, AudioFrames, TsReader); Matroska/
+                          Ts/ reads MPEG-TS and packed audio (TsDemuxer, H264, H265, AudioFrames, TsReader); Matroska/
                           reads WebM and writes WebM/MKV (Ebml, WebMReader, MatroskaWriter, MatroskaCodecs)
                           StreamJoiner: the stream's own format instead (pieces joined as sent, audio as a second file)
+                          Subtitles/: WebVtt, Ttml, Srt (read and write cues), SubtitleWriter (a track's pieces into
+                          one file beside the video, timed from its start)
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
                           downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
@@ -110,8 +114,8 @@ Key engine behaviour:
   track's samples (where they are, durations, composition offsets, sync flags) and `Mp4Writer` writes an ordinary MP4
   with the header first and chunks interleaved by time, copying the sample bytes unchanged. Tracks are matched across
   init segments by kind and position; a changed codec description becomes another sample entry. MPEG-TS and packed
-  audio (`TsReader`) are rewritten into a temporary `.samples` file beside the output (H.264 start codes become lengths,
-  parameter sets go into the sample entry, ADTS headers are dropped; nothing else changes) and timed on one 90 kHz
+  audio (`TsReader`) are rewritten into a temporary `.samples` file beside the output (H.264 and H.265 start codes become
+  lengths, parameter sets go into the sample entry (`avcC` / `hvcC`), ADTS headers are dropped; nothing else changes) and timed on one 90 kHz
   timeline per track (33-bit wrap, a discontinuity carries on from the previous segment's end, audio follows its
   timestamps only across a real gap). Other formats should turn their input into `Mp4OutputTrack`s (samples pointing
   into files) and reuse the writer. `StreamCodecs` picks `.mp4`, `.webm` or `.mkv` from the codecs; for the last two
@@ -126,6 +130,17 @@ Key engine behaviour:
   becomes a second file beside the main one (`FinishedFiles.MoveBeside`). The extension is guessed when the download is
   added (`OriginalExtensionAsync` / `DashStreamPlan.OriginalExtension`); if the file written differs, `StreamRun`
   renames the download and drops a "replace" that was agreed for the guessed name.
+- Subtitles (`SubtitleOutput`, from `AppSettings.Subtitles` / CLI `--subtitles`, `--subtitles-srt`; default `None`,
+  when none are fetched): the plan lists every subtitle track (HLS `SUBTITLES` renditions, DASH text adaptation sets,
+  WebVTT preferred, image TTML and in-video captions not offered), kept in `StreamDownload.Subtitles` only when wanted.
+  The downloaders fetch them as extra tracks (`subtitles-N` folders, live too); one that fails for any reason but
+  protection or stopping is left out (`StreamFetcher.IsSkippable`), so the video is still saved. `SubtitleWriter.WriteAllAsync`
+  then writes each beside the video as `name.<lang>[.forced][.sdh].vtt|.ttml|.srt`: WebVTT text or `wvtt` samples as
+  `.vtt`, TTML text or `stpp` samples as `.ttml` (one document needing no change is kept byte for byte), or `.srt`.
+  Cues are timed from the video's start: HLS on the media timeline (`X-TIMESTAMP-MAP`, nearest 33-bit wrap; without
+  one, cue times are taken as from the start) against `StreamRemuxer.StartAsync` (the first pieces' start, as the
+  remuxer takes it); DASH on the manifest's timeline (a whole file from its period, MP4 samples from their piece's
+  start) against the main track's first piece. Cues repeated across pieces are joined; cues before the video are left out.
 - Streams in the queue: `DownloadEngine.CreateAsync` treats a `.m3u8` link, or one the server calls an HLS playlist
   (`HlsLinks`; not `audio/x-mpegurl`, also used for plain M3U lists), or a `.mpd` link or `application/dash+xml`
   (`DashLinks`; `StreamDownload.Format`, and the chosen representations by `DashRepresentationKey`), as a stream: it plans it (asking
@@ -149,7 +164,7 @@ Key engine behaviour:
 - Build: `dotnet build`. Test: `dotnet test`. Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
   the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>` (a `.m3u8` or `.mpd` link is downloaded as a stream
   and remuxed; `--max-height 720` picks a smaller quality, `--record-seconds 30` stops a live recording, `--keep-format`
-  saves the stream's own format). The app and the CLI share their data folder.
+  saves the stream's own format, `--subtitles` / `--subtitles-srt` saves subtitles beside it). The app and the CLI share their data folder.
 - App: the engine asks its questions (`WhenFileExists`, `ChooseStreamQuality`) from a background thread, so
   `AddDownloadViewModel` runs them on the UI thread it was started from (`OnUiAsync`); dialogs and bound properties
   must only be touched there. A stream's qualities are shown in the Add dialog and Add is clicked again to choose one

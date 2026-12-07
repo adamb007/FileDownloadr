@@ -13,7 +13,7 @@ or Shift) and paused, resumed, removed, opened or limited together. Downloads to
 subfolders by file type (Compressed, Documents, Music, Pictures, Programs, Video; editable in Settings, and can be
 switched off). When a download's name is already taken, the user's preference decides: keep both (the download gets a
 number), replace the file once the download finishes, or ask when adding. Phase 3 (streams) is
-nearly complete. Every stream download goes through the content-protection check (`Core/Streams/ContentProtection`):
+complete. Every stream download goes through the content-protection check (`Core/Streams/ContentProtection`):
 HLS playlists and DASH manifests before anything in them is read, and every MP4/CMAF, MPEG-TS, WebM and packed-audio
 piece before it is saved and again as it is joined. HLS (`Core/Streams/Hls`: `.m3u8` links, AES-128 with an identity
 key) and DASH (`Core/Streams/Dash`: `.mpd` links; SegmentTemplate with numbers or timelines, SegmentList, and
@@ -25,16 +25,20 @@ again fetches only what is missing, and live streams are recorded until they end
 VP8/VP9/AV1 with Opus/Vorbis and `.mkv` for other mixes (its own Matroska writer, `Core/Streams/Matroska`, with cues
 so it seeks), from fragmented MP4, MPEG-TS, packed audio or WebM. Or, if the user prefers (Settings > Streams, CLI
 `--keep-format`), `StreamJoiner` saves the stream in its own format, its pieces joined exactly as sent (`.ts`,
-fragmented `.mp4` with separate audio as `.m4a` beside it, `.webm`, `.aac`...). In the app a stream link shows its
+fragmented `.mp4` with separate audio as `.m4a` beside it, `.webm`, `.aac`...). MPEG-TS carries H.264 or H.265 (HEVC).
+Subtitles, if switched on (Settings > Streams, CLI `--subtitles` / `--subtitles-srt`; off by default), are saved
+beside the file in every language (`show.en.vtt`, `show.fr.forced.vtt`, `show.en.sdh.vtt`): WebVTT and TTML as sent,
+or converted to SubRip, timed from the start of the saved video; a track that can't be had is left out. In the app a stream link shows its
 qualities in the Add Download dialog, and the one chosen is downloaded with progress (an estimated size),
 pause/resume (also across restarts), Recording and Joining shown in the list, Stop recording for live streams, and
 saved in the usual folder and history; a protected stream is refused in the dialog. The command-line tool downloads
 `.m3u8` and `.mpd` links the same way (`--max-height`, `--record-seconds`, `--keep-format`). Checked in Windows: Apple's
 fMP4 and Mux's MPEG-TS HLS test streams (also as a `.ts` in their own format), Akamai's Big Buck Bunny DASH stream (as
 `.mp4`, and as `.mp4` + `.m4a` in its own format), Shaka's Angel One and a SegmentBase on-demand stream, DASH-IF's
-live test streams (template and timeline) recorded and stopped, an H.264/AAC stream forced into MKV, and real WebM
-files re-muxed. 789 tests pass (`dotnet test`: 652 engine, 137 app) and the build has no warnings.
-**Next step:** subtitles saved alongside (`.vtt` / `.srt`), then HEVC in MPEG-TS.
+live test streams (template and timeline) recorded and stopped, an H.264/AAC stream forced into MKV, real WebM
+files re-muxed, and subtitles: Shaka's Sintel (ten WebVTT-in-MP4 languages, cues at the film's published times),
+Apple's bipbop MPEG-TS example (WebVTT with a timestamp map, as `.srt`) and DASH-IF's TTML-in-MP4 tracks. 840 tests pass (`dotnet test`: 702 engine, 138 app) and the build has no warnings.
+**Next step:** Phase 4 (licensing), once confirmed.
 
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
@@ -65,6 +69,7 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   and saved by Stop recording from the toolbar, and what a stream's row says while downloading, joining, recording,
   paused or stopping; the same for DASH links (qualities, a protected manifest, a live recording); the Streams setting
   (one video file, or the stream's own format: saved by name, used for streams added after it, hand edits checked)
+  and the Subtitles setting (off by default; as sent, saved and used for a stream added after it)
 - The real windows rendered headless with Skia, checking what they show (both tabs, the drop-down menus and the
   right-click speed limit menu, clicking a column header to sort, dragging a column boundary with the mouse (the rows
   follow), Ctrl+click selecting a second row and the selection kept when rows are re-sorted, the When done menu,
@@ -91,7 +96,8 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   starts part-way through, FairPlay key URIs, Adobe Access) refused and AES-128 with an identity key allowed; DASH
   `ContentProtection` (any scheme, any case or namespace), `pssh` and `default_KID`; MP4 `pssh`, `tenc`, `sinf`,
   `encv`, `enca`, `enct`, `encs`, `senc` and their PIFF forms, wherever they are nested (but not in the media itself);
-  MPEG-TS scrambling, conditional access and SAMPLE-AES stream types; encrypted WebM tracks. Anything unreadable,
+  MPEG-TS scrambling, conditional access and SAMPLE-AES stream types; encrypted WebM tracks; text subtitles (WebVTT,
+  TTML) clear only when they really are one (not other XML, a document type, or a damaged file). Anything unreadable,
   cut short, malformed, loaded from elsewhere or in an unknown format is refused as uncertain
 - HLS playlists: qualities and tracks, segments (sequence numbers, durations, byte ranges carried on from the last
   segment, init sections, discontinuities, gaps), AES-128 keys (until the next key, IV from the sequence number,
@@ -149,14 +155,24 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   a whole file in one piece, 8-byte sizes; protected WebM inits, media and EncryptedBlocks refused again, a cluster cut
   across pieces and damaged clusters refused; codec mapping (Opus mapping families, AAC/MP3/AC-3/E-AC-3/FLAC, HEVC
   with pixel aspect and colour, unknown codecs named)
-- Remuxing MPEG-TS (segments built packet by packet in the tests, H.264 parameter sets written bit by bit): H.264 and
+- Remuxing MPEG-TS (segments built packet by packet in the tests, H.264 and H.265 parameter sets written bit by bit): H.264 and
   AAC with every picture and frame copied exactly (start codes to lengths, parameter sets moved to the sample entry,
   ADTS headers left out), composition offsets and the first picture shown starting the track, audio frames spanning
   PES packets, the 33-bit clock wrapping, a discontinuity carrying on with the new picture size as a second sample
   entry, pictures split over PES packets, pictures before the first parameter sets left out, recovery points and
   non-square pixels, packed audio kept in sync by its ID3 timestamp, small timestamp jitter ignored but gaps kept;
-  MP3, AC-3 and E-AC-3 (by stream type or descriptor, frames of fewer than six blocks joined); HEVC, MPEG-2 and
+  MP3, AC-3 and E-AC-3 (by stream type or descriptor, frames of fewer than six blocks joined); H.265 (HEVC: the SPS read
+  with cropping and sub-layers, the exact `hvcC`, IRAP pictures as sync samples, to MP4 and to MKV with Opus, a
+  change of parameter sets as a second entry); MPEG-2, AVS and
   unknown audio/video refused rather than left out; metadata streams left out; SAMPLE-AES streams refused again
+- Subtitles (`SubtitleFormatTests`, `SubtitleWriterTests`, `SubtitleQueueTests`): WebVTT read and written (ids,
+  settings, STYLE blocks, timestamp maps), SubRip (tags it knows kept, others dropped, escapes decoded), TTML (clock,
+  offset, frame and tick times, nested timing, timed spans, styles by reference, `xml:space`); pieces timed from the
+  video's start (HLS timestamp maps, the 33-bit wrap, DASH whole files by period, template pieces, `wvtt` and `stpp`
+  samples in fragmented MP4 by their piece's start), cues sent again in the next piece joined, cues before the video
+  left out, one TTML document kept byte for byte; names by language, forced and SDH; in the queue: HLS and DASH
+  subtitles beside `.mp4` and `.ts`, a missing track left out, none fetched by default, protected subtitles refusing
+  the download, image subtitles not offered
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -217,11 +233,11 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Parallel chunk download reusing the engine (its connections, retry rules and speed limits)
 - [x] Built-in pure C# remuxing, never re-encoding:
   - [x] fMP4/CMAF segments → `.mp4` (merge separate audio/video tracks)
-  - [x] MPEG-TS segments → `.mp4` (H.264; AAC, MP3, AC-3, E-AC-3 up to 5.1), and packed audio (HEVC in TS not yet)
+  - [x] MPEG-TS segments → `.mp4` (H.264, H.265/HEVC; AAC, MP3, AC-3, E-AC-3 up to 5.1), and packed audio
   - [x] WebM segments (VP8/VP9/AV1 + Opus/Vorbis) → `.webm` (also VP9/Opus/AV1 from fMP4)
   - [x] `.mkv` fallback for codec mixes that fit neither
 - [x] Saving a stream in its own format instead (setting; pieces joined as sent, separate audio beside the video)
-- [ ] Subtitles saved alongside as `.vtt` / `.srt`
+- [x] Subtitles saved alongside (setting, off by default): every language, WebVTT / TTML as sent or as `.srt`
 
 ## Phase 4: Licensing
 - [ ] Trial period
