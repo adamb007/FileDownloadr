@@ -12,6 +12,13 @@ public sealed record DownloadRequest
     /// <summary>Optional file name; otherwise taken from the server response or URL.</summary>
     public string? FileName { get; init; }
 
+    /// <summary>
+    /// Optional: given the file name, once the server has been checked, the subfolder of
+    /// <see cref="DestinationDirectory"/> to save it in (such as "Video" to sort by type), or null for the folder itself.
+    /// It must be a single folder name.
+    /// </summary>
+    public Func<string, string?>? ChooseSubfolder { get; init; }
+
     public int MaxConnections { get; init; } = DefaultConnections;
 
     /// <summary>Extra request headers such as Cookie, Referer or User-Agent.</summary>

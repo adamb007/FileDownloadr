@@ -14,12 +14,14 @@ public sealed partial class AddDownloadViewModel : ObservableObject
 {
     private readonly DownloadManager _manager;
     private readonly IDialogs _dialogs;
+    private readonly AppSettings _settings;
     private CancellationTokenSource? _checking;
 
     public AddDownloadViewModel(DownloadManager manager, IDialogs dialogs, AppSettings settings, string? url)
     {
         _manager = manager;
         _dialogs = dialogs;
+        _settings = settings;
         Url = url ?? "";
         Folder = settings.DownloadFolder;
         Connections = settings.Connections;
@@ -29,15 +31,18 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     public event EventHandler? CloseRequested;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FolderHint))]
     [NotifyCanExecuteChangedFor(nameof(AddCommand))]
     public partial string Url { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FolderHint))]
     [NotifyCanExecuteChangedFor(nameof(AddCommand))]
     public partial string Folder { get; set; }
 
     /// <summary>Optional; otherwise the name comes from the server or the link.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FolderHint))]
     public partial string FileName { get; set; } = "";
 
     [ObservableProperty]
@@ -54,6 +59,24 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     public partial string? Error { get; private set; }
 
     public static int MaxConnections => DownloadRequest.MaxAllowedConnections;
+
+    /// <summary>
+    /// Under the folder, when downloads there are sorted by type: the subfolder this one looks likely to go in, from
+    /// its name or link (the server may still name it otherwise). Empty when the file goes in the folder itself.
+    /// </summary>
+    public string FolderHint
+    {
+        get
+        {
+            if (_settings.SubfolderChooser(Folder) is not { } choose)
+                return "";
+            string? name = !string.IsNullOrWhiteSpace(FileName) ? FileName.Trim()
+                : TryParseUrl(Url.Trim(), out var url) ? Uri.UnescapeDataString(url.Segments[^1]) : null;
+            return name is not null && choose(name) is { } subfolder
+                ? $"Goes in the {subfolder} subfolder (sorted by type)"
+                : "Sorted into a subfolder by type, if it has one";
+        }
+    }
 
     /// <summary>The download that was added, once it has been.</summary>
     public DownloadItem? Added { get; private set; }
@@ -86,6 +109,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
                     Url = url,
                     DestinationDirectory = Folder.Trim(),
                     FileName = string.IsNullOrWhiteSpace(FileName) ? null : FileName.Trim(),
+                    ChooseSubfolder = _settings.SubfolderChooser(Folder.Trim()),
                     MaxConnections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
                 },
                 StartNow,

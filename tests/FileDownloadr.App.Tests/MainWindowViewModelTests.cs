@@ -503,10 +503,11 @@ public class MainWindowViewModelTests
             return false;
         };
         var vm = await h.LoadViewModelAsync();
+        string before = File.ReadAllText(h.SettingsPath);
 
         await vm.SettingsCommand.ExecuteAsync(null);
 
-        Assert.Equal(new SettingsStore(h.SettingsPath).Load(), vm.Settings);
+        Assert.Equal(before, File.ReadAllText(h.SettingsPath));
         Assert.NotEqual(9, vm.Settings.MaxConcurrentDownloads);
         await vm.ShutdownAsync();
     }

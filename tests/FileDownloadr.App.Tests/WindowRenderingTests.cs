@@ -11,6 +11,7 @@ using FileDownloadr.App.Tests.Infrastructure;
 using FileDownloadr.App.ViewModels;
 using FileDownloadr.App.Views;
 using FileDownloadr.Core.Downloads;
+using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
 using FileDownloadr.Core.Tests.Infrastructure;
 
@@ -219,7 +220,6 @@ public class WindowRenderingTests
 
         var boxes = window.GetVisualDescendants().OfType<NumericUpDown>().Select(n => n.Value).ToList();
         Assert.Equal([6m, 3m], boxes);
-        Assert.Contains(window.GetVisualDescendants().OfType<TextBox>(), t => t.Text == @"D:\Downloads");
         Assert.Contains("Keep running in the notification area when the window is closed", texts);
         Assert.Contains("Show a notification when a download finishes or fails", texts);
         Assert.Contains("Start FileDownloadr when I sign in", texts);
@@ -228,6 +228,24 @@ public class WindowRenderingTests
         Assert.Equal(false, checks["NotificationsBox"]);
         Assert.Equal(true, checks["StartWithSystemBox"]);
         AssertButtonsMatch(window, "Save", "Cancel");
+
+        // The folder, and the subfolders downloads are sorted into.
+        window.FindControl<TabControl>("Pages")!.SelectedIndex = 1;
+        texts = Capture(window, "settings-folders");
+        var textBoxes = window.GetVisualDescendants().OfType<TextBox>().Select(t => t.Text).ToList();
+        Assert.Equal(@"D:\Downloads", textBoxes[0]);
+        Assert.Equal(FileCategories.Defaults.SelectMany(c => new[] { c.Folder, c.Extensions }), textBoxes.Skip(1));
+        Assert.Contains("Sort downloads into subfolders by file type", texts);
+        Assert.Equal(true, window.FindControl<CheckBox>("SortIntoFoldersBox")!.IsChecked);
+
+        // A category that can't be used: Save says why and leaves the window open.
+        settings.AddCategoryCommand.Execute(null);
+        settings.Categories[^1].Folder = "Disc/images";
+        settings.Categories[^1].Extensions = "iso";
+        Click(window, window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Save"));
+        Assert.True(window.IsVisible);
+        texts = Capture(window, "settings-error");
+        Assert.Contains("\"Disc/images\" can't be used as a folder name.", texts);
         window.Close();
 
         // Where the computer can't do these, they aren't offered.

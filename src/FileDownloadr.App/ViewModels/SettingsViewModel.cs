@@ -2,7 +2,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FileDownloadr.App.Platform;
 using FileDownloadr.App.Services;
+using System.Collections.ObjectModel;
 using FileDownloadr.Core.Downloads;
+using FileDownloadr.Core.Files;
 
 namespace FileDownloadr.App.ViewModels;
 
@@ -14,6 +16,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _dialogs = dialogs;
         DownloadFolder = settings.DownloadFolder;
+        SortIntoFolders = settings.SortIntoFolders;
+        Categories = [.. settings.Categories.Select(c => new CategoryEditor(this, c.Folder, c.Extensions))];
         Connections = settings.Connections;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
         CloseToTray = settings.CloseToTray;
@@ -26,6 +30,17 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string DownloadFolder { get; set; }
+
+    /// <summary>Save each download in a subfolder of the download folder chosen by its type.</summary>
+    [ObservableProperty]
+    public partial bool SortIntoFolders { get; set; }
+
+    /// <summary>The subfolders and their file types, editable; blank rows are left out when saving.</summary>
+    public ObservableCollection<CategoryEditor> Categories { get; }
+
+    /// <summary>Why the settings can't be saved yet, such as a folder name that can't be used.</summary>
+    [ObservableProperty]
+    public partial string? Error { get; private set; }
 
     [ObservableProperty]
     public partial int Connections { get; set; }
@@ -56,6 +71,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     public AppSettings ToSettings(AppSettings current) => (current with
     {
         DownloadFolder = DownloadFolder.Trim(),
+        SortIntoFolders = SortIntoFolders,
+        Categories = [.. Categories.Where(c => !c.IsBlank).Select(c => new FileCategory { Folder = c.Folder.Trim(), Extensions = c.Extensions })],
         Connections = Connections,
         MaxConcurrentDownloads = MaxConcurrentDownloads,
         CloseToTray = CloseToTray,
@@ -69,6 +86,48 @@ public sealed partial class SettingsViewModel : ObservableObject
             DownloadFolder = folder;
     }
 
+    /// <summary>Checks the settings before they're saved; false, with <see cref="Error"/> saying why, if they can't be.</summary>
+    public bool Validate()
+    {
+        if (string.IsNullOrWhiteSpace(DownloadFolder))
+        {
+            Error = "Choose a folder to save downloads to.";
+            return false;
+        }
+
+        foreach (var category in Categories.Where(c => !c.IsBlank))
+        {
+            if (FileCategories.CheckFolderName(category.Folder) is { } problem)
+            {
+                Error = problem;
+                return false;
+            }
+
+            if (FileCategories.ParseExtensions(category.Extensions).Count == 0)
+            {
+                Error = $"Enter the file types that go in {category.Folder.Trim()}, such as \"zip rar\".";
+                return false;
+            }
+        }
+
+        Error = null;
+        return true;
+    }
+
+    [RelayCommand]
+    private void AddCategory() => Categories.Add(new CategoryEditor(this, "", ""));
+
+    [RelayCommand]
+    private void RestoreDefaultCategories()
+    {
+        Categories.Clear();
+        foreach (var category in FileCategories.Defaults)
+            Categories.Add(new CategoryEditor(this, category.Folder, category.Extensions));
+        Error = null;
+    }
+
+    internal void Remove(CategoryEditor category) => Categories.Remove(category);
+
     private static bool IsStartingWithSystem(IStartWithSystem startWithSystem)
     {
         try
@@ -80,4 +139,20 @@ public sealed partial class SettingsViewModel : ObservableObject
             return false;
         }
     }
+}
+
+/// <summary>A row of the category list in Settings: a subfolder and the file types that go in it.</summary>
+public sealed partial class CategoryEditor(SettingsViewModel owner, string folder, string extensions) : ObservableObject
+{
+    [ObservableProperty]
+    public partial string Folder { get; set; } = folder;
+
+    [ObservableProperty]
+    public partial string Extensions { get; set; } = extensions;
+
+    /// <summary>Neither box has anything in it, as when added and not filled in; left out when saving.</summary>
+    public bool IsBlank => string.IsNullOrWhiteSpace(Folder) && string.IsNullOrWhiteSpace(Extensions);
+
+    [RelayCommand]
+    private void Remove() => owner.Remove(this);
 }

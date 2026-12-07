@@ -52,14 +52,15 @@ public sealed class DownloadEngine
         var info = await ProbeAsync(request.Url, headers, cancellationToken).ConfigureAwait(false);
 
         var id = Guid.NewGuid();
+        string fileName = FileNameResolver.Resolve(info, request.FileName);
         Directory.CreateDirectory(_tempDirectory);
         var state = new DownloadState
         {
             Id = id,
             Url = request.Url,
             Headers = headers,
-            DestinationDirectory = Path.GetFullPath(request.DestinationDirectory),
-            FileName = FileNameResolver.Resolve(info, request.FileName),
+            DestinationDirectory = Destination(request, fileName),
+            FileName = fileName,
             TempFilePath = Path.Combine(_tempDirectory, $"{id:N}.part"),
             MaxConnections = Math.Clamp(request.MaxConnections, 1, DownloadRequest.MaxAllowedConnections),
         };
@@ -104,6 +105,20 @@ public sealed class DownloadEngine
             File.Delete(temp); // First, so a file still in use leaves the saved progress intact.
 
         await Store.DeleteAsync(state.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The folder a new download is saved in: the one asked for, or the subfolder chosen for its file name.</summary>
+    private static string Destination(DownloadRequest request, string fileName)
+    {
+        string directory = Path.GetFullPath(request.DestinationDirectory);
+        string? subfolder = request.ChooseSubfolder?.Invoke(fileName)?.Trim();
+        if (string.IsNullOrEmpty(subfolder))
+            return directory;
+
+        // Only ever a folder directly inside the one asked for, whatever the rule says.
+        if (FileNameResolver.Sanitize(subfolder) != subfolder)
+            throw new ArgumentException($"\"{subfolder}\" can't be used as a folder name.", nameof(request));
+        return Path.Combine(directory, subfolder);
     }
 
     private static StringComparison PathComparison =>

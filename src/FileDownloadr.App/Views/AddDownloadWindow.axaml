@@ -35,6 +35,8 @@
                             IsEnabled="{Binding !IsChecking}" />
                     <TextBox Text="{Binding Folder}" IsEnabled="{Binding !IsChecking}" />
                 </DockPanel>
+                <TextBlock Classes="secondary" Text="{Binding FolderHint}"
+                           IsVisible="{Binding FolderHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
 
             <Grid ColumnDefinitions="*,16,Auto">

@@ -42,7 +42,7 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
   Downloads/              DownloadEngine, DownloadRun (one execution), segment planning, SpeedLimiter, state/progress models
   Queue/                  DownloadManager: the queue (max simultaneous downloads, pause/resume/remove, events for the UI)
   Http/                   HttpClient setup, resource probing, request helpers
-  Files/                  File-name resolution/sanitising, collision-free paths
+  Files/                  File-name resolution/sanitising, collision-free paths, FileCategories (sorting by type)
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
                           downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
@@ -74,6 +74,9 @@ Key engine behaviour:
   as `IOException`, which the engine and queue already tolerate. Schema changes go in `DownloadDatabase.MigrateAsync`,
   bumping `SchemaVersion` (`PRAGMA user_version`); a database from a newer version is refused, a damaged one kept
   aside as `.damaged`. The JSON files of earlier versions are imported once, when the database is created.
+- Sorting by type: `DownloadRequest.ChooseSubfolder` is asked for a subfolder once the server has given the file
+  name; the engine accepts only a single safe folder name, so a download never lands outside the folder asked for. The
+  app passes one (from `AppSettings.Categories`) only when saving to the usual download folder with sorting switched on.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 

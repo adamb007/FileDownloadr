@@ -127,7 +127,8 @@ internal sealed class AppHarness : IDisposable
     {
         Engine = new EngineHarness(content);
         SettingsPath = Path.Combine(Path.GetDirectoryName(Engine.TempDirectory)!, "settings.json");
-        new SettingsStore(SettingsPath).Save(new AppSettings { DownloadFolder = Engine.DownloadDirectory });
+        // Files are saved straight into the download folder unless a test sorts them into subfolders.
+        new SettingsStore(SettingsPath).Save(new AppSettings { DownloadFolder = Engine.DownloadDirectory, SortIntoFolders = false });
     }
 
     public EngineHarness Engine { get; }

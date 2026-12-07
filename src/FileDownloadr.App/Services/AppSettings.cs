@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FileDownloadr.Core.Downloads;
+using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
 using FileDownloadr.Core.Storage;
 
@@ -9,6 +10,12 @@ namespace FileDownloadr.App.Services;
 public sealed record AppSettings
 {
     public string DownloadFolder { get; init; } = AppFolders.DefaultDownloads;
+
+    /// <summary>Save each download in a subfolder of the download folder chosen by its type (<see cref="Categories"/>).</summary>
+    public bool SortIntoFolders { get; init; } = true;
+
+    /// <summary>The subfolders and the file types that go in them; the first match wins. Other files stay in the download folder.</summary>
+    public IReadOnlyList<FileCategory> Categories { get; init; } = FileCategories.Defaults;
 
     /// <summary>Connections for each new download.</summary>
     public int Connections { get; init; } = DownloadRequest.DefaultConnections;
@@ -44,7 +51,37 @@ public sealed record AppSettings
         Connections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, SettingsLimits.MaxConcurrentDownloads),
         SpeedLimit = Math.Max(0, SpeedLimit),
+        Categories = Categories is null
+            ? FileCategories.Defaults
+            : [.. Categories.Where(c => c is not null && FileCategories.CheckFolderName(c.Folder) is null
+                && FileCategories.ParseExtensions(c.Extensions).Count > 0)
+                .Select(c => new FileCategory { Folder = c.Folder.Trim(), Extensions = FileCategories.FormatExtensions(c.Extensions) })],
     };
+
+    /// <summary>For a new download saved in <paramref name="folder"/>: picks the subfolder for its type, if sorting is on.</summary>
+    public Func<string, string?>? SubfolderChooser(string folder) =>
+        SortIntoFolders && PathsMatch(folder, DownloadFolder)
+            ? fileName => FileCategories.Match(Categories, fileName)?.Folder
+            : null;
+
+    /// <summary>Whether two folder paths are the same folder, as typed by a person (case, trailing separators).</summary>
+    public static bool PathsMatch(string a, string b)
+    {
+        static string Tidy(string path)
+        {
+            try
+            {
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return path.Trim();
+            }
+        }
+
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(Tidy(a), Tidy(b), comparison);
+    }
 }
 
 public static class SettingsLimits

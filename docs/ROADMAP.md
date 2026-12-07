@@ -9,9 +9,10 @@ imports the JSON files of earlier versions the first time. The app lives in the 
 hides it), shows Windows notifications when downloads finish or fail, can start when the user signs in, can sleep or
 shut down once everything has finished, and a second copy hands its link to the first. The download lists sort by
 any column (click the header), their columns can be resized by dragging, and several downloads can be selected (Ctrl
-or Shift) and paused, resumed, removed, opened or limited together. 298 tests pass (`dotnet test`: 201 engine, 97
-app) and the build has no warnings. **Next step: the rest of Phase 2**: category rules, then the name-clash
-preference.
+or Shift) and paused, resumed, removed, opened or limited together. Downloads to the download folder are sorted into
+subfolders by file type (Compressed, Documents, Music, Pictures, Programs, Video; editable in Settings, and can be
+switched off). 334 tests pass (`dotnet test`: 229 engine, 105 app) and the build has no warnings. **Next step: the
+last of Phase 2**, the name-clash preference (rename / overwrite / ask).
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -23,6 +24,10 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   moving when downloads start or stop but not on every progress report), dragging column boundaries (limits, saved
   widths, odd settings ignored), and several selected downloads paused, resumed, removed (asking once), opened, copied
   or speed-limited together, with a row's menu acting on the selection only when that row is part of it
+- Sorting by type: a download goes in the subfolder for the name the server gives it, other types and downloads saved
+  elsewhere aren't sorted, switching it off, the Add dialog's hint, editing the categories in Settings (adding,
+  removing, renaming, blank rows ignored, restoring the usual ones), unusable folder names refused with a reason, and
+  a hand-edited settings file losing only the categories it can't use
 - Working in the background: notifications for finished and failed downloads (not while the window is in front or
   when switched off; their buttons open the file, the folder or try again), sleep/shut down once after the last
   download (countdown, cancelling, waiting for downloads, only what the computer supports), the tray hint shown once,
@@ -32,7 +37,8 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
 - The real windows rendered headless with Skia, checking what they show (both tabs, the drop-down menus and the
   right-click speed limit menu, clicking a column header to sort, dragging a column boundary with the mouse (the rows
   follow), Ctrl+click selecting a second row and the selection kept when rows are re-sorted, the When done menu,
-  Settings with and without the system options, the shut-down countdown, the app icon, dialog buttons the same size with centred text) and saving light and dark screenshots to
+  Settings (both tabs, a category that can't be saved) with and without the system options, the shut-down
+  countdown, the app icon, dialog buttons the same size with centred text) and saving light and dark screenshots to
   `bin/<Debug|Release>/net10.0-windows10.0.19041.0/screenshots`
 
 Engine test coverage (`tests/FileDownloadr.Core.Tests`):
@@ -87,7 +93,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Default download folder and per-download override
 - [x] Starting a second copy brings the running window to the front and passes on any link (named pipe, per user)
 - [x] Download list: sortable and resizable columns, selecting several downloads at once
-- [ ] Category rules: sort by file type into subfolders (user-editable; can be switched off)
+- [x] Category rules: sort by file type into subfolders (user-editable; can be switched off)
 - [ ] Name-clash preference: rename / overwrite / ask
 - [x] SQLite storage for queue and history (`downloads.db`, replacing the JSON state files and `history.json`, which are imported once)
 - [x] Notification-area icon (open, add, pause/resume all, when done, exit); closing the window keeps the app running
