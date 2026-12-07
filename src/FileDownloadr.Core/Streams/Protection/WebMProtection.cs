@@ -2,7 +2,8 @@ namespace FileDownloadr.Core.Streams.Protection;
 
 /// <summary>
 /// The WebM rules: a track whose content encoding is encryption (<c>ContentEncryption</c>, or
-/// <c>ContentEncodingType</c> 1). Encryption is declared in the tracks, so clusters (the media) aren't searched.
+/// <c>ContentEncodingType</c> 1). Encryption is declared in the tracks, so clusters (the media) aren't searched. A segment
+/// may be given in part (the start of a file, as a DASH init range), but never an element inside it.
 /// </summary>
 internal static class WebMProtection
 {
@@ -43,6 +44,11 @@ internal static class WebMProtection
                 // Unknown size: allowed for the segment and clusters, which then run to the end.
                 if (id is not (Segment or Cluster))
                     return ProtectionCheck.Uncertain("The WebM segment is damaged.");
+            }
+            else if (size > length && id == Segment && depth == 0)
+            {
+                // The first part of a file (a DASH init range): what is there is checked, and every element in it
+                // must be whole. Encryption is declared in the tracks, so they must be here in full.
             }
             else if (size > length)
             {

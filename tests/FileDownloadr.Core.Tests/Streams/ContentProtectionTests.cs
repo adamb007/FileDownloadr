@@ -370,6 +370,30 @@ public class ContentProtectionTests
         Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment(unknownTrackSize).Status);
     }
 
+    [Fact]
+    public void WebM_TheStartOfAFile_IsCheckedAsFarAsItGoes_ButNeverPartOfAnElementInside()
+    {
+        // A DASH on-demand file's init range: the header and tracks of a segment whose clusters come later.
+        byte[] Start(params byte[][] tracks)
+        {
+            byte[] whole = WebM.File(tracks);
+            return whole.AsSpan(0, whole.Length - WebM.Cluster1().Length).ToArray();
+        }
+
+        Assert.Equal(ProtectionCheck.Clear, ContentProtection.CheckSegment(Start(WebM.Track(1, "V_VP9"), WebM.Track(2, "A_OPUS"))));
+        Assert.Equal(ProtectionStatus.Protected,
+            ContentProtection.CheckSegment(Start(WebM.Track(1, "V_VP9", WebM.EncryptedEncoding()))).Status);
+
+        byte[] cutInTracks = Start(WebM.Track(1, "V_VP9"), WebM.Track(2, "A_OPUS"));
+        Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment(cutInTracks.AsSpan(0, cutInTracks.Length - 4)).Status);
+
+        // Only the segment itself: a cluster or the tracks given in part are still uncertain.
+        byte[] tracks = WebM.Element(WebM.Tracks, WebM.Track(1, "V_VP9"));
+        Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment([.. WebM.Header(), .. tracks.AsSpan(0, tracks.Length - 2)]).Status);
+        byte[] cluster = WebM.Cluster1();
+        Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment(cluster.AsSpan(0, cluster.Length - 5)).Status);
+    }
+
     // Packed audio (HLS audio-only segments)
 
     [Fact]
