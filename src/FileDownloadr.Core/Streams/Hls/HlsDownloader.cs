@@ -60,13 +60,25 @@ public sealed class HlsDownloader
     /// asked for); a media playlist is downloaded as it is.
     /// </summary>
     /// <param name="maxHeight">The tallest picture wanted, such as 720 (see <see cref="HlsVariantSelector.Choose"/>).</param>
+    public Task<HlsStreamPlan> PlanAsync(
+        Uri url, string? language = null, int? maxHeight = null, CancellationToken cancellationToken = default) =>
+        PlanAsync(url, null, language, maxHeight, cancellationToken);
+
+    /// <summary>
+    /// Reads the link and decides what to download, asking <paramref name="choose"/> which quality when a master
+    /// playlist offers more than one that can be saved (it is given them best first, and only those).
+    /// </summary>
     public async Task<HlsStreamPlan> PlanAsync(
-        Uri url, string? language = null, int? maxHeight = null, CancellationToken cancellationToken = default)
+        Uri url,
+        Func<IReadOnlyList<HlsVariant>, CancellationToken, Task<HlsVariant>>? choose,
+        string? language = null,
+        int? maxHeight = null,
+        CancellationToken cancellationToken = default)
     {
         switch (await FetchPlaylistAsync(url, cancellationToken).ConfigureAwait(false))
         {
             case HlsMasterPlaylist master:
-                var selection = HlsVariantSelector.Choose(master, language, maxHeight);
+                var selection = await SelectAsync(master, choose, language, maxHeight, cancellationToken).ConfigureAwait(false);
                 return new HlsStreamPlan
                 {
                     Playlist = selection.Variant.Uri,
@@ -78,6 +90,29 @@ public sealed class HlsDownloader
             case var media:
                 return new HlsStreamPlan { Playlist = media.Uri, Container = StreamContainer.Mp4 };
         }
+    }
+
+    /// <summary>
+    /// The quality to download. Only qualities that can be saved are offered (those needing WebM or MKV can't be yet);
+    /// when there are none, the best is planned anyway, so <see cref="StreamRemuxer.EnsureCanSave"/> can say why.
+    /// </summary>
+    private static async Task<HlsSelection> SelectAsync(
+        HlsMasterPlaylist master,
+        Func<IReadOnlyList<HlsVariant>, CancellationToken, Task<HlsVariant>>? choose,
+        string? language,
+        int? maxHeight,
+        CancellationToken ct)
+    {
+        var saveable = HlsVariantSelector.Rank(master).Where(v => StreamCodecs.ContainerFor(v.Codecs) == StreamContainer.Mp4).ToList();
+        if (saveable.Count == 0)
+            return HlsVariantSelector.Choose(master, language, maxHeight);
+        if (choose is null || saveable.Count == 1)
+            return HlsVariantSelector.Choose(master with { Variants = saveable }, language, maxHeight);
+
+        var chosen = await choose(saveable, ct).ConfigureAwait(false);
+        if (!saveable.Contains(chosen))
+            throw new ArgumentException("The quality chosen isn't one of those offered.", nameof(choose));
+        return HlsVariantSelector.Select(master, chosen, language);
     }
 
     /// <summary>
@@ -145,9 +180,12 @@ public sealed class HlsDownloader
         CancellationToken ct)
     {
         Directory.CreateDirectory(folder);
-        var saved = new List<HlsSavedSegment>();
+        // Segments listed by an earlier run carry on from where it stopped, even once a live playlist no longer lists them.
+        var saved = await ReadSavedListAsync(folder, ct).ConfigureAwait(false);
+        Interlocked.Add(ref _segmentsDone, saved.Count);
+        Interlocked.Add(ref _segmentsKnown, saved.Count);
         var initPaths = new Dictionary<(Uri, HlsByteRange?), string>();
-        long? lastSequence = null;
+        long? lastSequence = saved.Count > 0 ? saved[^1].SequenceNumber : null;
         bool wasLive = false, missedSome = false;
         int unchanged = 0;
 
@@ -194,6 +232,7 @@ public sealed class HlsDownloader
                 }).ConfigureAwait(false);
 
             // Gaps are skipped; what follows one doesn't carry straight on from what came before.
+            int listed = saved.Count;
             bool afterGap = missedSome;
             foreach (var segment in fresh)
             {
@@ -209,6 +248,7 @@ public sealed class HlsDownloader
                 afterGap = false;
             }
 
+            await AppendToSavedListAsync(folder, saved.Skip(listed), ct).ConfigureAwait(false);
             missedSome = false;
             if (fresh.Count > 0)
                 lastSequence = fresh[^1].SequenceNumber;
@@ -228,6 +268,59 @@ public sealed class HlsDownloader
             {
                 // Recording stopped: reload once more to pick up what is already listed, then finish.
             }
+        }
+    }
+
+    private const string SavedListName = "segments.txt";
+
+    /// <summary>
+    /// The segments an earlier run listed for joining (sequence, duration in ticks, discontinuity, init segment), up to
+    /// the first whose file is missing or whose line is damaged.
+    /// </summary>
+    private static async Task<List<HlsSavedSegment>> ReadSavedListAsync(string folder, CancellationToken ct)
+    {
+        var saved = new List<HlsSavedSegment>();
+        string path = Path.Combine(folder, SavedListName);
+        if (!File.Exists(path))
+            return saved;
+
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (string line in await File.ReadAllLinesAsync(path, ct).ConfigureAwait(false))
+        {
+            string[] parts = line.Split(' ');
+            if (parts.Length != 4
+                || !long.TryParse(parts[0], invariant, out long sequence)
+                || !long.TryParse(parts[1], invariant, out long ticks)
+                || parts[2] is not ("0" or "1")
+                || (saved.Count > 0 && sequence <= saved[^1].SequenceNumber))
+            {
+                break;
+            }
+
+            string segmentPath = Path.Combine(folder, string.Create(invariant, $"{sequence:D10}.seg"));
+            string? initPath = parts[3] == "-" ? null : Path.Combine(folder, Path.GetFileName(parts[3]));
+            if (!File.Exists(segmentPath) || (initPath is not null && !File.Exists(initPath)))
+                break;
+            saved.Add(new HlsSavedSegment(sequence, segmentPath, initPath, TimeSpan.FromTicks(ticks), parts[2] == "1"));
+        }
+
+        return saved;
+    }
+
+    private static async Task AppendToSavedListAsync(string folder, IEnumerable<HlsSavedSegment> segments, CancellationToken ct)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var lines = segments.Select(s => string.Create(invariant,
+            $"{s.SequenceNumber} {s.Duration.Ticks} {(s.Discontinuity ? 1 : 0)} {(s.InitPath is null ? "-" : Path.GetFileName(s.InitPath))}")).ToList();
+        if (lines.Count == 0)
+            return;
+        try
+        {
+            await File.AppendAllLinesAsync(Path.Combine(folder, SavedListName), lines, ct).ConfigureAwait(false);
+        }
+        catch (IOException ex)
+        {
+            throw new DownloadException($"Could not save a segment: {ex.Message}", ex);
         }
     }
 

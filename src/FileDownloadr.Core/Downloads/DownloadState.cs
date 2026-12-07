@@ -66,14 +66,19 @@ public sealed class DownloadState
     /// </summary>
     public bool ReplaceExisting { get; set; }
 
+    /// <summary>For a stream (an HLS link): what to download and how far it has got; null for a file.</summary>
+    public StreamDownload? Stream { get; set; }
+
+    /// <summary>Bytes saved so far: a file's segments, or a stream's saved pieces.</summary>
     [JsonIgnore]
-    public long DownloadedBytes => Segments.Sum(s => s.Downloaded);
+    public long DownloadedBytes => Stream?.SavedBytes ?? Segments.Sum(s => s.Downloaded);
 
     public DownloadState Clone()
     {
         var copy = (DownloadState)MemberwiseClone();
         copy.Headers = new Dictionary<string, string>(Headers);
         copy.Segments = Segments.Select(s => s.Clone()).ToList();
+        copy.Stream = Stream?.Clone();
         return copy;
     }
 }

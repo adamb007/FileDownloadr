@@ -81,8 +81,15 @@ internal sealed class FakeDialogs : IDialogs
 
     public List<(string Message, IReadOnlyList<string> Answers)> Questions { get; } = [];
 
+    /// <summary>Set by tests on a real UI thread: says whether a question was asked on it.</summary>
+    public Func<bool>? IsOnUiThread { get; set; }
+
+    public int AskedOffTheUiThread { get; private set; }
+
     public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> answers)
     {
+        if (IsOnUiThread?.Invoke() == false)
+            AskedOffTheUiThread++;
         Questions.Add((message, answers));
         return Task.FromResult(ChooseAnswer is null ? -1 : answers.ToList().IndexOf(ChooseAnswer));
     }

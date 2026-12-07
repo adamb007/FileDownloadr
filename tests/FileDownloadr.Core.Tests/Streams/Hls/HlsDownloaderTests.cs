@@ -422,6 +422,86 @@ public sealed class HlsDownloaderTests : IDisposable
     }
 
     [Fact]
+    public async Task RecordingAgain_KeepsWhatThePlaylistNoLongerLists_AndMarksTheGap()
+    {
+        int jump = 0, reloads = -1;
+        _server.Add("/again/index.m3u8", () =>
+        {
+            int first = Interlocked.Increment(ref reloads) + Volatile.Read(ref jump);
+            return $"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{first}\n" + string.Concat(Enumerable.Range(first, 3).Select(n => $"#EXTINF:2.0,\ns{n}.ts\n"));
+        });
+        for (int n = 0; n < 200; n++)
+            _server.Add($"/again/s{n}.ts", TsSegment(n));
+        using var stop = new CancellationTokenSource();
+        var reports = new Reports { OnReport = report => { if (report.SegmentsDone >= 4) stop.Cancel(); } };
+        var first = await Downloader().DownloadAsync(PlanFor("/again/index.m3u8"), Folder, reports, stop.Token);
+        Volatile.Write(ref jump, 100); // Time passes: what was recorded has gone from the playlist.
+
+        var again = new Reports();
+        var second = await Downloader().DownloadAsync(PlanFor("/again/index.m3u8"), Folder, again, new CancellationToken(canceled: true));
+
+        var before = first.Tracks[0].Segments;
+        var after = second.Tracks[0].Segments;
+        Assert.Equal(before, after.Take(before.Count));
+        Assert.Equal(3, after.Count - before.Count); // What the playlist lists now.
+        Assert.True(after[before.Count].SequenceNumber > 100);
+        Assert.Equal(after.Select((_, i) => i == before.Count), after.Select(s => s.Discontinuity)); // Only where the gap is.
+        Assert.All(before, s => Assert.Equal(1, _server.Count($"/again/s{s.SequenceNumber}.ts")));
+        Assert.Equal(after.Count, again.All.Max(r => r.SegmentsDone)); // Counted from the earlier run too.
+    }
+
+    [Fact]
+    public async Task ADamagedListOfSavedSegments_IsUsedUpToTheDamage()
+    {
+        _server.Add("/list/index.m3u8", MediaPlaylist(Enumerable.Range(0, 6).Select(n => $"{n}.ts")));
+        for (int n = 0; n < 6; n++)
+            _server.Add($"/list/{n}.ts", TsSegment(n));
+        var first = await Downloader().DownloadAsync(PlanFor("/list/index.m3u8"), Folder);
+        string list = Path.Combine(Folder, "main", "segments.txt");
+        var lines = await File.ReadAllLinesAsync(list);
+        lines[2] = "2 garbage";
+        await File.WriteAllLinesAsync(list, lines);
+
+        var second = await Downloader().DownloadAsync(PlanFor("/list/index.m3u8"), Folder);
+
+        Assert.Equal(6, lines.Length);
+        Assert.Equal(first.Tracks[0].Segments, second.Tracks[0].Segments);
+        Assert.All(Enumerable.Range(0, 6), n => Assert.Equal(1, _server.Count($"/list/{n}.ts"))); // The files are still used.
+    }
+
+    [Fact]
+    public async Task AQualityIsAskedFor_OnlyWhenThereIsAChoice()
+    {
+        _server.Add("/one/master.m3u8", """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,CODECS="vp09.00.50.08,opus"
+            4k/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"
+            360p/index.m3u8
+            """);
+        int asked = 0;
+
+        var plan = await Downloader().PlanAsync(FakeStreamServer.Url("/one/master.m3u8"), (variants, _) =>
+        {
+            asked++;
+            return Task.FromResult(variants[0]);
+        });
+
+        Assert.Equal(0, asked); // Only one can be saved.
+        Assert.Equal(FakeStreamServer.Url("/one/360p/index.m3u8"), plan.Playlist);
+        Assert.Equal(StreamContainer.Mp4, plan.Container);
+        _server.Add("/two/master.m3u8", """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="avc1.4d401f,mp4a.40.2"
+            720p/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"
+            360p/index.m3u8
+            """);
+        await Assert.ThrowsAsync<ArgumentException>(() => Downloader().PlanAsync(FakeStreamServer.Url("/two/master.m3u8"),
+            (_, _) => Task.FromResult(new HlsVariant { Uri = FakeStreamServer.Url("/elsewhere.m3u8") })));
+    }
+
+    [Fact]
     public async Task ALivePlaylistThatStopsChanging_IsTakenToHaveEnded()
     {
         AddLive("/stuck/index.m3u8", window: 2, step: 0, endAfter: int.MaxValue);

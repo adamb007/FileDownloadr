@@ -25,15 +25,30 @@
             <StackPanel Spacing="6">
                 <TextBlock Text="Link" />
                 <TextBox x:Name="UrlBox" Text="{Binding Url}" PlaceholderText="https://example.com/file.zip"
-                         IsEnabled="{Binding !IsChecking}" />
+                         IsEnabled="{Binding CanEdit}" />
+            </StackPanel>
+
+            <!-- A stream link offered in several qualities: choose one, then Add. -->
+            <StackPanel Spacing="6" IsVisible="{Binding IsChoosingQuality}">
+                <TextBlock Text="Quality" />
+                <ComboBox x:Name="QualityBox" ItemsSource="{Binding Qualities}" SelectedItem="{Binding SelectedQuality}"
+                          HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:QualityChoice">
+                            <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Classes="secondary" TextWrapping="Wrap"
+                           Text="This link is a video stream. Choose the quality, then click Add to save it as an MP4 file." />
             </StackPanel>
 
             <StackPanel Spacing="6">
                 <TextBlock Text="Save to" />
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseCommand}" Margin="8,0,0,0"
-                            IsEnabled="{Binding !IsChecking}" />
-                    <TextBox Text="{Binding Folder}" IsEnabled="{Binding !IsChecking}" />
+                            IsEnabled="{Binding CanEdit}" />
+                    <TextBox Text="{Binding Folder}" IsEnabled="{Binding CanEdit}" />
                 </DockPanel>
                 <TextBlock Classes="secondary" Text="{Binding FolderHint}"
                            IsVisible="{Binding FolderHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -42,16 +57,16 @@
             <Grid ColumnDefinitions="*,16,Auto">
                 <StackPanel Grid.Column="0" Spacing="6">
                     <TextBlock Text="File name (optional)" />
-                    <TextBox Text="{Binding FileName}" PlaceholderText="Taken from the server" IsEnabled="{Binding !IsChecking}" />
+                    <TextBox Text="{Binding FileName}" PlaceholderText="Taken from the server" IsEnabled="{Binding CanEdit}" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Spacing="6">
                     <TextBlock Text="Connections" />
                     <NumericUpDown Value="{Binding Connections}" Minimum="1" Maximum="{Binding MaxConnections}"
-                                   Increment="1" FormatString="0" Width="130" IsEnabled="{Binding !IsChecking}" />
+                                   Increment="1" FormatString="0" Width="130" IsEnabled="{Binding CanEdit}" />
                 </StackPanel>
             </Grid>
 
-            <CheckBox Content="Start now" IsChecked="{Binding StartNow}" IsEnabled="{Binding !IsChecking}"
+            <CheckBox Content="Start now" IsChecked="{Binding StartNow}" IsEnabled="{Binding CanEdit}"
                       ToolTip.Tip="Untick to add it paused, and start it later" />
 
             <TextBlock Text="{Binding Error}" Classes="error" TextWrapping="Wrap"

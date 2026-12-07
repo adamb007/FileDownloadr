@@ -16,7 +16,7 @@ public sealed record LegacyFiles(string StateDirectory, string HistoryPath);
 public sealed class DownloadDatabase
 {
     /// <summary>The schema this version reads and writes, kept in SQLite's <c>user_version</c>.</summary>
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private const int SqliteCorrupt = 11;
     private const int SqliteNotADatabase = 26;
@@ -174,6 +174,7 @@ public sealed class DownloadDatabase
     private static readonly string[] Upgrades =
     [
         "ALTER TABLE downloads ADD COLUMN replace_existing INTEGER NOT NULL DEFAULT 0", // 1 → 2
+        "ALTER TABLE downloads ADD COLUMN stream TEXT", // 2 → 3
     ];
 
     // Times are UTC ticks; ids are GUIDs in their usual text form. Rows are listed oldest first, with the rowid
@@ -198,7 +199,8 @@ public sealed class DownloadDatabase
             final_path            TEXT,
             error                 TEXT,
             created_at            INTEGER NOT NULL,
-            replace_existing      INTEGER NOT NULL DEFAULT 0
+            replace_existing      INTEGER NOT NULL DEFAULT 0,
+            stream                TEXT              -- JSON object, for a stream (HLS) download
         );
 
         CREATE TABLE history (

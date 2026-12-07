@@ -35,6 +35,23 @@ public static class Format
         return string.Create(CultureInfo.CurrentCulture, $"{(int)duration.TotalDays} days");
     }
 
+    /// <summary>A bit rate: "800 kbit/s" or "5.2 Mbit/s".</summary>
+    public static string BitRate(long bitsPerSecond) => bitsPerSecond >= 1_000_000
+        ? string.Create(CultureInfo.CurrentCulture, $"{bitsPerSecond / 1_000_000.0:0.0} Mbit/s")
+        : string.Create(CultureInfo.CurrentCulture, $"{Math.Max(1, bitsPerSecond / 1000)} kbit/s");
+
+    /// <summary>A stream's quality: "1080p", "720p60" (above 30 frames a second), "Audio only", or null when unknown.</summary>
+    public static string? StreamQuality(int? height, double? frameRate, bool audioOnly)
+    {
+        if (audioOnly)
+            return "Audio only";
+        if (height is not { } h)
+            return null;
+        return frameRate is > 30.5 and var rate
+            ? string.Create(CultureInfo.CurrentCulture, $"{h}p{Math.Round(rate):0}")
+            : string.Create(CultureInfo.CurrentCulture, $"{h}p");
+    }
+
     /// <summary>When something happened, in local time: "Today, 14:32", "Yesterday, 09:10" or "3 Dec 2026, 18:05".</summary>
     public static string When(DateTimeOffset when, DateTimeOffset now)
     {

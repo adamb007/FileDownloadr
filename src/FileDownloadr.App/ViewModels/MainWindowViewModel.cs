@@ -110,6 +110,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>The selected download can be given its own speed limit.</summary>
     public bool CanLimitSelected => SelectedDownload is { IsCompleted: false };
 
+    /// <summary>A live stream being recorded is selected: the toolbar offers to stop recording it.</summary>
+    public bool CanStopRecordingSelected => SelectedDownloads.Any(d => d.CanStopRecording);
+
     private IReadOnlyList<DownloadViewModel> _currentSelection = [];
     private IReadOnlyList<DownloadViewModel> _completedSelection = [];
     private bool _reordering;
@@ -251,6 +254,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private Task ResumeSelectedAsync() => ResumeAsync(SelectedDownloads);
 
     private bool CanResumeSelected() => SelectedDownloads.Any(d => d.CanResume);
+
+    [RelayCommand(CanExecute = nameof(CanStopRecordingSelected))]
+    private Task StopRecordingSelectedAsync() => StopRecordingAsync(SelectedDownloads);
 
     [RelayCommand(CanExecute = nameof(HasSelection))]
     private Task RemoveSelectedAsync() => RemoveAsync(SelectedDownloads);
@@ -487,6 +493,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public Task ResumeAsync(DownloadViewModel download) => ResumeAsync(RowsFor(download));
 
+    public Task StopRecordingAsync(DownloadViewModel download) => StopRecordingAsync(RowsFor(download));
+
     public Task RemoveAsync(DownloadViewModel download) => RemoveAsync(RowsFor(download));
 
     public Task OpenFolderAsync(DownloadViewModel download) => OpenFoldersAsync(RowsFor(download));
@@ -536,6 +544,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         foreach (var download in downloads.Where(d => d.CanResume))
             await RunAsync(m => m.ResumeAsync(download.Id));
+    }
+
+    private async Task StopRecordingAsync(IReadOnlyList<DownloadViewModel> downloads)
+    {
+        foreach (var download in downloads.Where(d => d.CanStopRecording))
+            await RunAsync(m => m.StopRecordingAsync(download.Id));
     }
 
     /// <summary>Removes downloads, asking first if any is unfinished (its partial file is deleted; finished files are kept).</summary>
@@ -630,6 +644,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedDownloads));
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(CanLimitSelected));
+        OnPropertyChanged(nameof(CanStopRecordingSelected));
+        StopRecordingSelectedCommand.NotifyCanExecuteChanged();
         PauseSelectedCommand.NotifyCanExecuteChanged();
         ResumeSelectedCommand.NotifyCanExecuteChanged();
         RemoveSelectedCommand.NotifyCanExecuteChanged();

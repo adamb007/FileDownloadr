@@ -11,9 +11,7 @@ namespace FileDownloadr.Cli;
 /// <summary>Downloads an HLS stream (a .m3u8 link) and saves it as one file.</summary>
 internal static class StreamCommand
 {
-    private static readonly string[] GenericNames = ["index", "master", "playlist", "prog_index", "main", "manifest", "stream"];
-
-    public static bool IsStream(Uri url) => url.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+    public static bool IsStream(Uri url) => HlsLinks.IsPlaylistLink(url);
 
     public static async Task<int> RunAsync(DownloadEngine engine, CliArgs options, string outputDirectory)
     {
@@ -69,12 +67,10 @@ internal static class StreamCommand
             Console.WriteLine();
 
             Console.WriteLine("Joining the segments...");
-            string name = FileNameResolver.Sanitize(options.FileName ?? NameFor(url));
             string partial = Path.Combine(work, "output.part");
             var container = await StreamRemuxer.RemuxAsync(download, partial, cancellationToken: pause.Token);
             string extension = container switch { StreamContainer.WebM => ".webm", StreamContainer.Mkv => ".mkv", _ => ".mp4" };
-            if (!name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
-                name += extension;
+            string name = FileNameResolver.ForStream(url, options.FileName, extension);
 
             Directory.CreateDirectory(outputDirectory);
             string path = FilePaths.GetAvailablePath(outputDirectory, name);
@@ -106,21 +102,6 @@ internal static class StreamCommand
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
         }
-    }
-
-    /// <summary>A file name from the link: its last part, or the folder above when that is a generic name.</summary>
-    private static string NameFor(Uri url)
-    {
-        var parts = url.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
-            .Select(Uri.UnescapeDataString).ToList();
-        for (int i = parts.Count - 1; i >= 0; i--)
-        {
-            string part = Path.GetFileNameWithoutExtension(parts[i]);
-            if (part.Length > 0 && !GenericNames.Contains(part, StringComparer.OrdinalIgnoreCase))
-                return part;
-        }
-
-        return "stream";
     }
 
     /// <summary>Reports straight away on the calling thread (Progress&lt;T&gt; would post them out of order).</summary>

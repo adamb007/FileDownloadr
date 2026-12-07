@@ -62,6 +62,32 @@ public static class FileNameResolver
         return name;
     }
 
+    /// <summary>
+    /// The name to save a stream as: the one asked for, or else the link's last part (the folder above, when that is a
+    /// generic name such as "index" or "master"), with <paramref name="extension"/> added unless the name already ends so.
+    /// </summary>
+    public static string ForStream(Uri url, string? overrideName, string extension)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        string name = FirstNonEmpty(Sanitize(overrideName), Sanitize(StreamNameFromUrl(url))) ?? "stream";
+        return name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name : Sanitize(name + extension);
+    }
+
+    private static readonly string[] GenericStreamNames = ["index", "master", "playlist", "prog_index", "main", "manifest", "stream", "video"];
+
+    private static string? StreamNameFromUrl(Uri url)
+    {
+        var parts = url.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToList();
+        for (int i = parts.Count - 1; i >= 0; i--)
+        {
+            string part = Path.GetFileNameWithoutExtension(parts[i]);
+            if (part.Length > 0 && !GenericStreamNames.Contains(part, StringComparer.OrdinalIgnoreCase))
+                return part;
+        }
+
+        return null;
+    }
+
     /// <summary>Makes a name safe to use as a file name on Windows (and therefore elsewhere).</summary>
     public static string Sanitize(string? name)
     {

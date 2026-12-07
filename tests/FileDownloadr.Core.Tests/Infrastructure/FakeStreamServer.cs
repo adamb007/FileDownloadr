@@ -23,6 +23,12 @@ internal sealed class FakeStreamServer : HttpMessageHandler
     /// <summary>Return a status code to fail a request for a path instead of serving it.</summary>
     public Func<string, HttpStatusCode?>? Fail { get; set; }
 
+    /// <summary>Content types to send, by path; nothing is sent for other paths.</summary>
+    public ConcurrentDictionary<string, string> ContentTypes { get; } = new();
+
+    /// <summary>How long each answer takes, for paths it says (so a download can be paused part way).</summary>
+    public Func<string, TimeSpan>? Delay { get; set; }
+
     public static Uri Url(string path) => new(Host + path);
 
     public void Add(string path, byte[] content) => _files[path] = () => content;
@@ -41,11 +47,21 @@ internal sealed class FakeStreamServer : HttpMessageHandler
 
     public int Count(string path) => _requests.Count(r => r.Path == path);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         string path = request.RequestUri!.AbsolutePath;
         _requests.Enqueue((path, request.Headers.Range));
+        if (Delay?.Invoke(path) is { } delay && delay > TimeSpan.Zero)
+            await Task.Delay(delay, cancellationToken);
 
+        var response = Respond(request, path);
+        if (ContentTypes.TryGetValue(path, out string? type) && response.Content is { } content)
+            content.Headers.ContentType = new MediaTypeHeaderValue(type);
+        return response;
+    }
+
+    private HttpResponseMessage Respond(HttpRequestMessage request, string path)
+    {
         var finalUri = request.RequestUri;
         if (_redirects.TryGetValue(path, out string? target))
         {
@@ -56,25 +72,25 @@ internal sealed class FakeStreamServer : HttpMessageHandler
         // As after following redirects, the request message names where the content really came from.
         var final = new HttpRequestMessage(HttpMethod.Get, finalUri);
         if (Fail?.Invoke(path) is { } code)
-            return Task.FromResult(new HttpResponseMessage(code) { RequestMessage = final });
+            return new HttpResponseMessage(code) { RequestMessage = final };
         if (!_files.TryGetValue(path, out var file))
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = final });
+            return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = final };
 
         byte[] content = file();
         var range = request.Headers.Range?.Ranges.Single();
         if (range is null || !SupportsRanges)
         {
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(content),
                 RequestMessage = final,
-            });
+            };
         }
 
         long from = range.From!.Value;
         long to = Math.Min(range.To ?? content.Length - 1, content.Length - 1);
         var partial = new ByteArrayContent(content, (int)from, (int)(to - from + 1));
         partial.Headers.ContentRange = new ContentRangeHeaderValue(from, to, content.Length);
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = partial, RequestMessage = final });
+        return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = partial, RequestMessage = final };
     }
 }

@@ -26,6 +26,12 @@ public sealed record DownloadRequest
     /// </summary>
     public Func<string, CancellationToken, Task<FileExistsAction>>? WhenFileExists { get; init; }
 
+    /// <summary>
+    /// Optional, for a stream offered in several qualities: given them, best first, returns the one to download. Throw
+    /// <see cref="OperationCanceledException"/> to not add the download. Without it, the best quality is downloaded.
+    /// </summary>
+    public Func<IReadOnlyList<Streams.Hls.HlsVariant>, CancellationToken, Task<Streams.Hls.HlsVariant>>? ChooseStreamQuality { get; init; }
+
     public int MaxConnections { get; init; } = DefaultConnections;
 
     /// <summary>Extra request headers such as Cookie, Referer or User-Agent.</summary>
@@ -49,6 +55,12 @@ public readonly record struct DownloadProgress(
     double BytesPerSecond,
     int ActiveConnections)
 {
+    /// <summary>For a stream: what it is doing. Null for a file.</summary>
+    public StreamStage? Stage { get; init; }
+
+    /// <summary>While a stream is being joined into one file: how far along that is.</summary>
+    public double? JoinedFraction { get; init; }
+
     public double? Fraction =>
         TotalBytes is long total && total > 0 ? Math.Min(1.0, (double)DownloadedBytes / total) : null;
 

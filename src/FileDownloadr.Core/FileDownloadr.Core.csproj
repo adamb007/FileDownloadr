@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="FileDownloadr.Core.Tests" />
+    <InternalsVisibleTo Include="FileDownloadr.App.Tests" />
   </ItemGroup>
 
   <ItemGroup>

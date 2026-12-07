@@ -10,6 +10,7 @@
             <StreamGeometry x:Key="AddIcon">M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z</StreamGeometry>
             <StreamGeometry x:Key="ResumeIcon">M7 4.5v15l12-7.5z</StreamGeometry>
             <StreamGeometry x:Key="PauseIcon">M6 4h4v16H6zM14 4h4v16h-4z</StreamGeometry>
+            <StreamGeometry x:Key="StopIcon">M6 6h12v12H6z</StreamGeometry>
             <StreamGeometry x:Key="RemoveIcon">M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6z</StreamGeometry>
             <StreamGeometry x:Key="ResumeAllIcon">M3 5v14l9-7zM12 5v14l9-7z</StreamGeometry>
             <StreamGeometry x:Key="PauseAllIcon">M4 4h3v16H4zM10 4h3v16h-3zM16 4h3v16h-3z</StreamGeometry>

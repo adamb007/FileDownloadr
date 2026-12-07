@@ -21,11 +21,15 @@ quality's segments (and its separate audio) several at once into a folder, decry
 segment before it is saved; running it again fetches only what is missing, and live streams are recorded until they
 end or recording is stopped. `StreamRemuxer` joins fragmented MP4 / CMAF, MPEG-TS and packed-audio segments into one ordinary `.mp4`
 (separate audio and video merged, every frame copied as it is, checked for protection again); streams that would need
-WebM or MKV are refused before downloading. The command-line tool downloads a `.m3u8` link this way (`--max-height` to
-pick a smaller quality); Apple's fMP4 test stream and Mux's MPEG-TS test stream (Big Buck Bunny, H.264 + AAC, 184p
-and 720p) came out playable and seekable in Windows. 555 tests pass (`dotnet test`: 441 engine, 114 app) and the
-build has no warnings. **Next step:** streams in the queue and the app (a `.m3u8` link added in the app is still saved
-as a plain file).
+WebM or MKV are refused before downloading. Streams are in the queue and the app: a `.m3u8` link (or one the server
+calls an HLS playlist) added in the app shows its qualities in the Add Download dialog, best first, and the one chosen
+is downloaded with progress (an estimated size), pause/resume (also across restarts), Recording and Joining shown in
+the list, Stop recording for live streams (the toolbar and the row menu), and saved as an `.mp4` in the usual folder
+and history. A protected stream, or one that can't be saved yet, is refused in the dialog. The command-line tool
+downloads a `.m3u8` link the same way (`--max-height` to pick a smaller quality); Apple's fMP4 test stream and Mux's
+MPEG-TS test stream (Big Buck Bunny, H.264 + AAC, 184p and 720p, through the CLI and through the queue) came out
+playable and seekable in Windows. 613 tests pass (`dotnet test`: 483 engine, 130 app) and the build has no warnings.
+**Next step:** DASH (MPD parsing and representation selection), then WebM output.
 
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
@@ -50,11 +54,18 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   the tray tooltip, starting at sign-in (and explaining failures), links from a second copy
 - Platform pieces: command-line arguments, the single-instance pipe (a second copy refused and its arguments passed
   on), the toast XML (escaped) and click routing, and the Windows `Run` value (in a test key of its own)
+- Stream links: the qualities offered in the Add dialog (labels with picture, bit rate and codec when there's a
+  choice, the same picture with other audio listed once), the link fixed while one is chosen, the one chosen saved as
+  an `.mp4`, cancelling while choosing, a protected stream refused in the dialog, a live recording shown as Recording
+  and saved by Stop recording from the toolbar, and what a stream's row says while downloading, joining, recording,
+  paused or stopping
 - The real windows rendered headless with Skia, checking what they show (both tabs, the drop-down menus and the
   right-click speed limit menu, clicking a column header to sort, dragging a column boundary with the mouse (the rows
   follow), Ctrl+click selecting a second row and the selection kept when rows are re-sorted, the When done menu,
   Settings (both tabs, a category that can't be saved, the name-taken choice) with and without the system options,
-  the "file already exists" question, the shut-down countdown, the app icon, dialog buttons the same size with centred
+  the "file already exists" question, a stream's qualities in the Add dialog (the engine's questions, the quality and
+  a name already taken, asked on the UI thread), stream rows recording, downloading and joining with Stop recording on
+  the toolbar and the row menu, the shut-down countdown, the app icon, dialog buttons the same size with centred
   text) and saving light and dark screenshots to
   `bin/<Debug|Release>/net10.0-windows10.0.19041.0/screenshots`
 
@@ -85,7 +96,16 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   (keys fetched once, inline keys, IVs, encrypted init segments, a wrong key refused), fragmented MP4 cut up by byte
   range (also when the server ignores ranges), protected init segments, segments and qualities refused with nothing
   saved, retries, a missing segment failing the download, running again fetching only what is missing, gaps, live
-  streams (recorded until they end, segments missed, stopping a recording, a playlist that stops changing), pausing
+  streams (recorded until they end, segments missed, stopping a recording, a playlist that stops changing), pausing,
+  recording again keeping what the playlist no longer lists (the saved list of segments, used up to any damage), a
+  quality asked for only when there is a choice of ones that can be saved
+- Streams in the queue (`StreamQueueTests`, a real stream built in the tests): a `.m3u8` link saved as one `.mp4` in the
+  best quality (temporary pieces gone, history kept), the quality chosen saved and WebM-only ones not offered, not
+  choosing adding nothing, a link the server calls a playlist saved as a stream and a plain `.m3u` list saved as a file,
+  protected and WebM-only streams refused when added, pause and resume fetching nothing twice, a live recording saved
+  when stopped, a paused recording keeping what it recorded after the playlist moved on, carrying on after a restart,
+  removing deleting the pieces, a failure kept for retrying, Stop recording ignored for finished streams; stream names
+  from links (`HlsLinkTests`)
 - Remuxing fragmented MP4 (built CMAF segments, read back by an independent reader in the tests): separate audio and
   video merged with every sample's bytes, duration, composition offset and sync flag kept, the header first and the
   tracks interleaved by time; one init with both tracks, fragments whose data follows the one before, values left to
@@ -105,7 +125,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
   skipped, history add/replace/remove, the file not held open, many saves at once from several objects, a damaged
-  file kept aside, a newer schema left alone, a version 1 database upgraded, write failures reported as `IOException`, importing the old JSON files
+  file kept aside, a newer schema left alone, version 1 and 2 databases upgraded, a stream download's state round-tripping, write failures reported as `IOException`, importing the old JSON files
   once (unreadable ones left in place)
 - Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
 - Connection limits: extra connections step aside on 429 or when out of retries; the last one keeps retrying
@@ -156,7 +176,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Content-protection check (see CLAUDE.md, rule 1), with tests, built **before** any stream download code
 - [x] HLS: master/media playlists, variant selection (best quality by default, MP4-compatible codecs preferred), AES-128 (identity key format only)
 - [x] HLS download: fetch the chosen playlists (live ones until they end), segments and keys
-- [ ] Streams in the queue and the app (choosing the quality, progress, pause/resume, stop recording)
+- [x] Streams in the queue and the app (choosing the quality, progress, pause/resume, stop recording)
 - [ ] DASH: MPD parsing, representation selection
 - [x] Parallel chunk download reusing the engine (its connections, retry rules and speed limits)
 - [ ] Built-in pure C# remuxing, never re-encoding:

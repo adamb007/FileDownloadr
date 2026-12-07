@@ -22,7 +22,10 @@ public sealed record DownloadItem
 
     public long DownloadedBytes { get; init; }
 
-    /// <summary>Total size, or null when the server didn't say.</summary>
+    /// <summary>
+    /// Total size, or null when the server didn't say. For a stream, an estimate from the pieces saved so far (null while
+    /// recording a live one), until it is finished.
+    /// </summary>
     public long? TotalBytes { get; init; }
 
     /// <summary>Current speed; 0 unless downloading.</summary>
@@ -52,11 +55,40 @@ public sealed record DownloadItem
     /// <summary>When it finished; null until then.</summary>
     public DateTimeOffset? CompletedAt { get; init; }
 
-    public double? Fraction =>
-        TotalBytes is long total && total > 0 ? Math.Min(1.0, (double)DownloadedBytes / total) : null;
+    /// <summary>For a stream (an HLS link): its quality and what it is doing; null for a file.</summary>
+    public StreamDetails? Stream { get; init; }
+
+    /// <summary>How far along it is, when that is known: while a stream is being joined, how far the joining is.</summary>
+    public double? Fraction => Stream?.Stage == StreamStage.Joining
+        ? Stream.JoinedFraction
+        : TotalBytes is long total && total > 0 ? Math.Min(1.0, (double)DownloadedBytes / total) : null;
 
     public TimeSpan? EstimatedTimeRemaining =>
         TotalBytes is long total && BytesPerSecond >= 1
             ? TimeSpan.FromSeconds(Math.Max(0, total - DownloadedBytes) / BytesPerSecond)
             : null;
+}
+
+/// <summary>What a download list shows about a stream download.</summary>
+public sealed record StreamDetails
+{
+    /// <summary>The chosen quality's picture height, such as 720, when the playlist said.</summary>
+    public int? Height { get; init; }
+
+    public double? FrameRate { get; init; }
+
+    /// <summary>The chosen quality has no video.</summary>
+    public bool AudioOnly { get; init; }
+
+    /// <summary>A live stream: recorded until it ends or recording is stopped (<see cref="DownloadManager.StopRecordingAsync"/>).</summary>
+    public bool IsLive { get; init; }
+
+    /// <summary>What it is doing while it runs; null otherwise.</summary>
+    public StreamStage? Stage { get; init; }
+
+    /// <summary>While joining: how far along that is.</summary>
+    public double? JoinedFraction { get; init; }
+
+    /// <summary>Recording was stopped: what has been recorded is being (or will be, once resumed) saved.</summary>
+    public bool RecordingStopped { get; init; }
 }

@@ -45,13 +45,14 @@ The product is closed-source and sold commercially.
 
 ```
 src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
-  Downloads/              DownloadEngine, DownloadRun (one execution), segment planning, SpeedLimiter, state/progress models
+  Downloads/              DownloadEngine, DownloadRun (one execution of a file), StreamRun (one of a stream), segment
+                          planning, SpeedLimiter, state/progress models (StreamDownload: a stream's saved state)
   Queue/                  DownloadManager: the queue (max simultaneous downloads, pause/resume/remove, events for the UI)
   Http/                   HttpClient setup, resource probing, request helpers
   Files/                  File-name resolution/sanitising, collision-free paths, FileCategories (sorting by type)
   Streams/                ContentProtection: the single DRM check (rule 1) for playlists, manifests and segments;
                           Protection/ holds the rules per format. StreamCodecs picks the container (rule 2).
-                          Hls/: playlist parsing (HlsPlaylist.Parse runs the check first), HlsVariantSelector,
+                          Hls/: HlsLinks (is a link a stream), playlist parsing (HlsPlaylist.Parse runs the check first), HlsVariantSelector,
                           HlsDecryption (AES-128), HlsDownloader (PlanAsync picks the quality; DownloadAsync saves
                           checked segments into a folder per track, ready for remuxing)
                           StreamRemuxer: segments to one file; Mp4/ reads fragmented MP4 and writes ordinary MP4;
@@ -107,6 +108,16 @@ Key engine behaviour:
   timestamps only across a real gap). Other formats should turn their input into `Mp4OutputTrack`s (samples pointing
   into files) and reuse the writer. `StreamRemuxer.EnsureCanSave(plan)` refuses before downloading what can't be saved. Tests read the output
   back with `Mp4Inspector`, which works every sample out from the tables independently of the app's reader.
+- Streams in the queue: `DownloadEngine.CreateAsync` treats a `.m3u8` link, or one the server calls an HLS playlist
+  (`HlsLinks`; not `audio/x-mpegurl`, also used for plain M3U lists), as a stream: it plans it (asking
+  `DownloadRequest.ChooseStreamQuality` when several qualities can be saved), refuses protected or unsaveable streams
+  there, and saves `DownloadState.Stream` (the chosen playlists, live/stopped flags, progress; the `stream` column).
+  `RunAsync` then runs a `StreamRun`: segments into `temp/streams/<id>` (each track's `segments.txt` lists what is saved
+  for joining, so a resumed recording keeps what the live playlist no longer lists), then `StreamRemuxer` into the
+  `.part` file, then the same move into place as files (`FinishedFiles`). Its progress carries `StreamStage`
+  (Downloading, Recording, Joining) and an estimated total from the pieces so far (none while recording); stage changes
+  are reported at once. `DownloadManager.StopRecordingAsync` stops a live recording (saved, so a paused one is put back
+  in the queue to be joined rather than recorded further). Removing a stream deletes its work folder too.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 
@@ -118,6 +129,10 @@ Key engine behaviour:
 - Build: `dotnet build`. Test: `dotnet test`. Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
   the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>` (a `.m3u8` link is downloaded as a stream and
   remuxed; `--max-height 720` picks a smaller quality). The app and the CLI share their data folder.
+- App: the engine asks its questions (`WhenFileExists`, `ChooseStreamQuality`) from a background thread, so
+  `AddDownloadViewModel` runs them on the UI thread it was started from (`OnUiAsync`); dialogs and bound properties
+  must only be touched there. A stream's qualities are shown in the Add dialog and Add is clicked again to choose one
+  (the command allows that second, concurrent execution).
 - App: view models talk to windows, the clipboard and the file manager only through `IDialogs` (questions with
   several answers use `ChooseAsync`, shown by `ConfirmWindow` over the window in front, Cancel the default). Drop-down menus of
   choices (speed limits, downloads at once) are `MenuChoice` lists shown with the `ChoiceTemplate` and `ChoiceMenuItem`

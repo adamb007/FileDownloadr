@@ -4,12 +4,14 @@ using FileDownloadr.App.Services;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
+using FileDownloadr.Core.Streams.Hls;
 
 namespace FileDownloadr.App.ViewModels;
 
 /// <summary>
 /// The Add Download dialog. Adding checks the file on the server first, so problems such as a broken link are
-/// shown here, while the user can still fix the link.
+/// shown here, while the user can still fix the link. A stream link (HLS) offered in several qualities shows them,
+/// and is added once one is chosen and Add is clicked again.
 /// </summary>
 public sealed partial class AddDownloadViewModel : ObservableObject
 {
@@ -17,6 +19,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     private readonly IDialogs _dialogs;
     private readonly AppSettings _settings;
     private CancellationTokenSource? _checking;
+    private TaskCompletionSource<HlsVariant>? _choosing;
 
     public AddDownloadViewModel(DownloadManager manager, IDialogs dialogs, AppSettings settings, string? url)
     {
@@ -53,8 +56,26 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     public partial bool StartNow { get; set; } = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEdit))]
     [NotifyCanExecuteChangedFor(nameof(AddCommand))]
     public partial bool IsChecking { get; private set; }
+
+    /// <summary>A stream's qualities are shown, waiting for one to be chosen and Add clicked.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEdit))]
+    [NotifyCanExecuteChangedFor(nameof(AddCommand))]
+    public partial bool IsChoosingQuality { get; private set; }
+
+    /// <summary>The qualities a stream is offered in, best first; empty until a stream link has been checked.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<QualityChoice> Qualities { get; private set; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddCommand))]
+    public partial QualityChoice? SelectedQuality { get; set; }
+
+    /// <summary>The link and options can be changed: not while it's being checked or a quality is being chosen for it.</summary>
+    public bool CanEdit => !IsChecking && !IsChoosingQuality;
 
     [ObservableProperty]
     public partial string? Error { get; private set; }
@@ -89,9 +110,17 @@ public sealed partial class AddDownloadViewModel : ObservableObject
         return !string.IsNullOrEmpty(text) && !text.Any(char.IsWhiteSpace) && TryParseUrl(text, out _) ? text : null;
     }
 
-    [RelayCommand(CanExecute = nameof(CanAdd))]
+    // Concurrent, because Add is clicked again to choose a stream's quality while the first click is still adding.
+    [RelayCommand(CanExecute = nameof(CanAdd), AllowConcurrentExecutions = true)]
     private async Task AddAsync()
     {
+        if (_choosing is { } choosing)
+        {
+            if (SelectedQuality is { } quality)
+                choosing.TrySetResult(quality.Variant);
+            return;
+        }
+
         if (!TryParseUrl(Url.Trim(), out var url))
         {
             Error = "Enter a link that starts with http:// or https://";
@@ -102,6 +131,8 @@ public sealed partial class AddDownloadViewModel : ObservableObject
         IsChecking = true;
         using var checking = new CancellationTokenSource();
         _checking = checking;
+        // The engine asks its questions from a background thread; dialogs and what the window shows belong to this one.
+        var ui = SynchronizationContext.Current;
         try
         {
             Added = await _manager.AddAsync(
@@ -111,7 +142,8 @@ public sealed partial class AddDownloadViewModel : ObservableObject
                     DestinationDirectory = Folder.Trim(),
                     FileName = string.IsNullOrWhiteSpace(FileName) ? null : FileName.Trim(),
                     ChooseSubfolder = _settings.SubfolderChooser(Folder.Trim()),
-                    WhenFileExists = WhenFileExists(),
+                    WhenFileExists = WhenFileExists(ui),
+                    ChooseStreamQuality = (variants, ct) => OnUiAsync(ui, () => ChooseQualityAsync(variants, ct)),
                     MaxConnections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
                 },
                 StartNow,
@@ -142,14 +174,59 @@ public sealed partial class AddDownloadViewModel : ObservableObject
         {
             _checking = null;
             IsChecking = false;
+            Qualities = [];
+            SelectedQuality = null;
         }
     }
 
+    /// <summary>Shows a stream's qualities and waits for one to be chosen (Add clicked) or the dialog to be cancelled.</summary>
+    private async Task<HlsVariant> ChooseQualityAsync(IReadOnlyList<HlsVariant> variants, CancellationToken cancellationToken)
+    {
+        var choosing = new TaskCompletionSource<HlsVariant>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var cancelled = cancellationToken.Register(() => choosing.TrySetCanceled(cancellationToken));
+        Qualities = QualityChoice.For(variants);
+        SelectedQuality = Qualities.FirstOrDefault();
+        _choosing = choosing;
+        IsChecking = false;
+        IsChoosingQuality = true;
+        try
+        {
+            return await choosing.Task;
+        }
+        finally
+        {
+            _choosing = null;
+            IsChoosingQuality = false;
+            IsChecking = true;
+        }
+    }
+
+    /// <summary>Runs <paramref name="ask"/> on the UI thread (<paramref name="ui"/>), or straight away when there isn't one.</summary>
+    private static Task<T> OnUiAsync<T>(SynchronizationContext? ui, Func<Task<T>> ask)
+    {
+        if (ui is null || SynchronizationContext.Current == ui)
+            return ask();
+
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ui.Post(async _ =>
+        {
+            try
+            {
+                done.SetResult(await ask());
+            }
+            catch (Exception ex)
+            {
+                done.SetException(ex); // Even a cancellation, so its own type (such as NotAddedException) comes through.
+            }
+        }, null);
+        return done.Task;
+    }
+
     /// <summary>What to do if the file's name is already taken in its folder: as the settings say, perhaps asking.</summary>
-    private Func<string, CancellationToken, Task<FileExistsAction>>? WhenFileExists() => _settings.IfFileExists switch
+    private Func<string, CancellationToken, Task<FileExistsAction>>? WhenFileExists(SynchronizationContext? ui) => _settings.IfFileExists switch
     {
         FileExistsPreference.Replace => (_, _) => Task.FromResult(FileExistsAction.Replace),
-        FileExistsPreference.Ask => AskWhetherToReplaceAsync,
+        FileExistsPreference.Ask => (path, ct) => OnUiAsync(ui, () => AskWhetherToReplaceAsync(path, ct)),
         _ => null,
     };
 
@@ -174,7 +251,9 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     /// <summary>The user chose not to add a download whose name is already taken.</summary>
     private sealed class NotAddedException : OperationCanceledException;
 
-    private bool CanAdd() => !IsChecking && !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(Folder);
+    private bool CanAdd() => IsChoosingQuality
+        ? SelectedQuality is not null
+        : !IsChecking && !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(Folder);
 
     [RelayCommand]
     private void Cancel()

@@ -1,5 +1,5 @@
-using System.Globalization;
 using FileDownloadr.App.Services;
+using FileDownloadr.App.Tests.Infrastructure;
 using FileDownloadr.App.ViewModels;
 
 namespace FileDownloadr.App.Tests;
@@ -94,14 +94,5 @@ public class FormattingTests
     {
         var custom = new CustomSpeedLimitViewModel("x", 0) { Amount = null };
         Assert.False(custom.IsValid);
-    }
-
-    private sealed class InvariantCulture : IDisposable
-    {
-        private readonly CultureInfo _previous = CultureInfo.CurrentCulture;
-
-        public InvariantCulture() => CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-
-        public void Dispose() => CultureInfo.CurrentCulture = _previous;
     }
 }

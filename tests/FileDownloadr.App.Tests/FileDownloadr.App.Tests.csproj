@@ -25,6 +25,10 @@
     <!-- The fake HTTP server and harness from the engine tests. -->
     <Compile Include="..\FileDownloadr.Core.Tests\Infrastructure\FakeFileServer.cs" Link="Infrastructure\FakeFileServer.cs" />
     <Compile Include="..\FileDownloadr.Core.Tests\Infrastructure\TestSupport.cs" Link="Infrastructure\TestSupport.cs" />
+    <!-- Stream links: a fake server for them, and a small stream that can really be saved. -->
+    <Compile Include="..\FileDownloadr.Core.Tests\Infrastructure\FakeStreamServer.cs" Link="Infrastructure\FakeStreamServer.cs" />
+    <Compile Include="..\FileDownloadr.Core.Tests\Streams\Remux\TsBuilder.cs" Link="Infrastructure\TsBuilder.cs" />
+    <Compile Include="..\FileDownloadr.Core.Tests\Streams\Remux\SampleStream.cs" Link="Infrastructure\SampleStream.cs" />
   </ItemGroup>
 
   <ItemGroup>

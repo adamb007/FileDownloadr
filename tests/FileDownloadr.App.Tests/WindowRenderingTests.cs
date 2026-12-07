@@ -14,6 +14,7 @@ using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
 using FileDownloadr.Core.Tests.Infrastructure;
+using FileDownloadr.Core.Tests.Streams.Remux;
 
 namespace FileDownloadr.App.Tests;
 
@@ -187,6 +188,135 @@ public class WindowRenderingTests
         Assert.Contains("No finished downloads", Capture(window, "main-completed-empty"));
         await vm.ShutdownAsync();
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AddDownloadDialog_OffersAStreamsQualities_AskingOnTheUiThread()
+    {
+        using var h = new AppHarness([]);
+        h.Engine.Streams.Add("/films/show/master.m3u8", SampleStream.Master(
+            (360, 800_000, SampleStream.H264Aac), (1080, 5_000_000, SampleStream.H264Aac), (720, 2_500_000, SampleStream.H264Aac)));
+        SampleStream.Serve(h.Engine.Streams, "/films/show/720p/", 2);
+        // Answers come a moment later, as from a real server, so the engine carries on on another thread.
+        h.Engine.Streams.Delay = _ => TimeSpan.FromMilliseconds(5);
+        Directory.CreateDirectory(h.Engine.DownloadDirectory);
+        await File.WriteAllTextAsync(Path.Combine(h.Engine.DownloadDirectory, "show.mp4"), "already here");
+        h.Dialogs.ChooseAnswer = "Keep both";
+        h.Dialogs.IsOnUiThread = Dispatcher.UIThread.CheckAccess;
+        var manager = await DownloadManager.LoadAsync(h.Engine.Engine);
+        var settings = new Services.AppSettings
+        {
+            DownloadFolder = h.Engine.DownloadDirectory, SortIntoFolders = false, IfFileExists = Services.FileExistsPreference.Ask,
+        };
+        var add = new AddDownloadViewModel(manager, h.Dialogs, settings, FakeStreamServer.Url("/films/show/master.m3u8").ToString());
+        var offTheUiThread = new List<string>();
+        add.PropertyChanged += (_, e) =>
+        {
+            if (!Dispatcher.UIThread.CheckAccess())
+                offTheUiThread.Add(e.PropertyName!);
+        };
+        var window = new AddDownloadWindow { DataContext = add };
+        window.Show();
+
+        var adding = add.AddCommand.ExecuteAsync(null);
+        await Wait.UntilAsync(() => add.IsChoosingQuality);
+        Dispatcher.UIThread.RunJobs();
+        var texts = Capture(window, "add-download-quality");
+
+        Assert.Contains("Quality", texts);
+        Assert.Contains(add.Qualities[0].Label, texts); // The best, chosen to start with.
+        Assert.StartsWith("1080p", add.Qualities[0].Label, StringComparison.Ordinal);
+        Assert.Contains("This link is a video stream. Choose the quality, then click Add to save it as an MP4 file.", texts);
+        Assert.DoesNotContain("Checking the link…", texts);
+        Assert.False(window.FindControl<TextBox>("UrlBox")!.IsEnabled);
+        Assert.True(window.FindControl<ComboBox>("QualityBox")!.IsFocused);
+        AssertButtonsMatch(window, "Add", "Cancel");
+
+        add.SelectedQuality = add.Qualities.Single(q => q.Variant.Height == 720);
+        await add.AddCommand.ExecuteAsync(null);
+        await adding;
+
+        Assert.Empty(offTheUiThread);
+        Assert.Single(h.Dialogs.Questions); // Whether to replace the show.mp4 already there...
+        Assert.Equal(0, h.Dialogs.AskedOffTheUiThread); // ...asked on the UI thread, as dialogs must be.
+        Assert.Equal(720, add.Added!.Stream!.Height);
+        Assert.False(window.IsVisible); // Closed once added.
+        await manager.DisposeAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_ShowsStreamsBeingDownloadedRecordedAndJoined()
+    {
+        using var h = new AppHarness([]);
+        var vm = h.CreateViewModel(action => Dispatcher.UIThread.Post(action));
+        await vm.LoadAsync();
+        foreach (var item in SampleStreams())
+            vm.OnAddedOrChanged(item);
+        vm.SelectedCurrent = vm.CurrentDownloads.Single(r => r.Name == "evening-news.mp4");
+
+        var window = new MainWindow { DataContext = vm, Width = 1100, Height = 420 };
+        window.Show();
+        var texts = Capture(window, "main-streams");
+
+        Assert.Contains("Recording", texts);
+        Assert.Contains("Joining", texts);
+        Assert.Contains("Recording live (720p). Stop recording to save it.", texts);
+        Assert.Contains("Joining the pieces into one MP4 file", texts);
+        Assert.Contains("Stream · 1080p · media.example.com", texts);
+        Assert.Contains($"{Services.Format.Bytes(62 * 1024 * 1024)} of ~{Services.Format.Bytes(169 * 1024 * 1024)}", texts);
+        Assert.Contains("Stop recording", texts); // On the toolbar, for the selected recording.
+
+        var row = window.FindControl<ListBox>("CurrentList")!.ContainerFromItem(vm.SelectedCurrent)!.GetVisualDescendants().OfType<ColumnsPanel>()
+            .First(g => g.ContextMenu is not null);
+        row.ContextMenu!.Open(row);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(row.ContextMenu.Items.OfType<MenuItem>().Single(m => m.Header as string == "Stop recording").IsVisible);
+        row.ContextMenu.Close();
+
+        vm.SelectedCurrent = vm.CurrentDownloads.Single(r => r.Name == "big-buck-bunny.mp4");
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain("Stop recording", Texts(window));
+
+        await vm.ShutdownAsync();
+        window.Close();
+    }
+
+    private static IEnumerable<DownloadItem> SampleStreams()
+    {
+        const long MB = 1024 * 1024;
+        var created = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
+        DownloadItem Item(string url, string name, DownloadStatus status, StreamDetails stream) => new()
+        {
+            Id = Guid.NewGuid(),
+            Url = new Uri(url),
+            FileName = name,
+            DestinationDirectory = @"C:\Users\Me\Downloads",
+            Status = status,
+            SupportsResume = true,
+            CreatedAt = created,
+            Stream = stream,
+        };
+
+        yield return Item("https://live.example.com/news/index.m3u8", "evening-news.mp4", DownloadStatus.Downloading,
+            new StreamDetails { Height = 720, IsLive = true, Stage = StreamStage.Recording }) with
+        {
+            DownloadedBytes = 84 * MB, BytesPerSecond = 1.2 * MB, ActiveConnections = 1,
+        };
+        yield return Item("https://media.example.com/films/big-buck-bunny/master.m3u8", "big-buck-bunny.mp4", DownloadStatus.Downloading,
+            new StreamDetails { Height = 1080, Stage = StreamStage.Downloading }) with
+        {
+            DownloadedBytes = 62 * MB, TotalBytes = 169 * MB, BytesPerSecond = 8.4 * MB, ActiveConnections = 8,
+        };
+        yield return Item("https://media.example.com/talks/lecture/master.m3u8", "lecture.mp4", DownloadStatus.Downloading,
+            new StreamDetails { Height = 720, Stage = StreamStage.Joining, JoinedFraction = 0.4 }) with
+        {
+            DownloadedBytes = 310 * MB, TotalBytes = 310 * MB,
+        };
+        yield return Item("https://live.example.com/concert/index.m3u8", "concert.mp4", DownloadStatus.Paused,
+            new StreamDetails { Height = 1080, FrameRate = 60, IsLive = true }) with
+        {
+            DownloadedBytes = 1_240 * MB,
+        };
     }
 
     [AvaloniaFact]

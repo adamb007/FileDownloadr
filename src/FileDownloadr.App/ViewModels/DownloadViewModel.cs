@@ -22,6 +22,7 @@ public sealed class DownloadViewModel : ObservableObject
         OpenFileCommand = new AsyncRelayCommand(() => owner.OpenFileAsync(this), () => IsCompleted);
         OpenFolderCommand = new AsyncRelayCommand(() => owner.OpenFolderAsync(this));
         CopyLinkCommand = new AsyncRelayCommand(() => owner.CopyLinkAsync(this));
+        StopRecordingCommand = new AsyncRelayCommand(() => owner.StopRecordingAsync(this), () => CanStopRecording);
         _speedLimit = new SpeedLimitMenu(
             limit => owner.SetSpeedLimitAsync(this, limit),
             current => owner.AskForCustomSpeedLimitAsync(this, current));
@@ -44,6 +45,9 @@ public sealed class DownloadViewModel : ObservableObject
 
     public IAsyncRelayCommand CopyLinkCommand { get; }
 
+    /// <summary>Stops recording a live stream and saves what has been recorded.</summary>
+    public IAsyncRelayCommand StopRecordingCommand { get; }
+
     /// <summary>This download's own speed limit: the presets and "Custom…", with the current one ticked.</summary>
     public IReadOnlyList<MenuChoice> SpeedLimitChoices => _speedLimit.Choices;
 
@@ -58,6 +62,7 @@ public sealed class DownloadViewModel : ObservableObject
         { Status: DownloadStatus.Failed, Error: { } error } => error,
         { Status: DownloadStatus.Completed, FinalPath: { } path } => Path.GetDirectoryName(path) ?? path,
         { Status: DownloadStatus.Paused, WasInterrupted: true } => "Interrupted when the app closed unexpectedly. Resume to carry on.",
+        { Stream: { } stream } => StreamDetail(stream),
         { Status: DownloadStatus.Paused or DownloadStatus.Queued, SupportsResume: false, DownloadedBytes: > 0 } =>
             "This server doesn't support resuming, so it will start again from the beginning.",
         _ => Item.Url.Host,
@@ -66,6 +71,8 @@ public sealed class DownloadViewModel : ObservableObject
     public string StatusText => Item.Status switch
     {
         DownloadStatus.Queued => "Queued",
+        DownloadStatus.Downloading when Item.Stream?.Stage == StreamStage.Joining => "Joining",
+        DownloadStatus.Downloading when Item.Stream?.Stage == StreamStage.Recording => "Recording",
         DownloadStatus.Downloading => "Downloading",
         DownloadStatus.Paused => Item.WasInterrupted ? "Interrupted" : "Paused",
         DownloadStatus.Completed => "Done",
@@ -89,13 +96,16 @@ public sealed class DownloadViewModel : ObservableObject
     public string SizeText => Item switch
     {
         { Status: DownloadStatus.Completed } => Format.Bytes(Item.TotalBytes ?? Item.DownloadedBytes),
+        { Stream.Stage: StreamStage.Joining } => Format.Bytes(Item.DownloadedBytes),
+        { Stream: not null, TotalBytes: long estimate, DownloadedBytes: > 0 } =>
+            $"{Format.Bytes(Item.DownloadedBytes)} of ~{Format.Bytes(estimate)}", // About: worked out from the pieces so far.
         { TotalBytes: long total, DownloadedBytes: > 0 } => $"{Format.Bytes(Item.DownloadedBytes)} of {Format.Bytes(total)}",
         { TotalBytes: long total } => Format.Bytes(total),
         { DownloadedBytes: > 0 } => Format.Bytes(Item.DownloadedBytes),
         _ => "Unknown",
     };
 
-    public string SpeedText => IsDownloading ? Format.Speed(Item.BytesPerSecond) : "";
+    public string SpeedText => IsDownloading && !IsJoining ? Format.Speed(Item.BytesPerSecond) : "";
 
     public string LimitText => Item.SpeedLimit > 0 && !IsCompleted ? "Limit " + Format.Speed(Item.SpeedLimit) : "";
 
@@ -113,6 +123,13 @@ public sealed class DownloadViewModel : ObservableObject
     public bool IsFailed => Item.Status == DownloadStatus.Failed;
 
     public bool IsInactive => Item.Status is DownloadStatus.Paused or DownloadStatus.Queued;
+
+    /// <summary>A live stream that is still being (or will carry on being) recorded.</summary>
+    public bool IsLive => Item.Stream is { IsLive: true } && !IsCompleted;
+
+    public bool IsJoining => IsDownloading && Item.Stream?.Stage == StreamStage.Joining;
+
+    public bool CanStopRecording => IsLive && Item.Stream is { RecordingStopped: false };
 
     public bool CanPause => Item.Status is DownloadStatus.Queued or DownloadStatus.Downloading;
 
@@ -133,5 +150,29 @@ public sealed class DownloadViewModel : ObservableObject
             ResumeCommand.NotifyCanExecuteChanged();
             OpenFileCommand.NotifyCanExecuteChanged();
         }
+
+        if (item.Status != previous.Status || item.Stream?.IsLive != previous.Stream?.IsLive
+            || item.Stream?.RecordingStopped != previous.Stream?.RecordingStopped)
+        {
+            StopRecordingCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    /// <summary>What a stream is doing, or where it comes from: "Stream · 720p · example.com".</summary>
+    private string StreamDetail(StreamDetails stream)
+    {
+        string? quality = Format.StreamQuality(stream.Height, stream.FrameRate, stream.AudioOnly);
+        string withQuality = quality is null ? "" : $" ({quality})";
+        return (Item.Status, stream) switch
+        {
+            (DownloadStatus.Downloading, { Stage: StreamStage.Joining }) => "Joining the pieces into one MP4 file",
+            (DownloadStatus.Downloading, { RecordingStopped: true }) => "Stopping the recording, to save what has been recorded",
+            (DownloadStatus.Downloading, { Stage: StreamStage.Recording }) => $"Recording live{withQuality}. Stop recording to save it.",
+            (DownloadStatus.Paused, { IsLive: true, RecordingStopped: true }) => "Recording stopped. Resume to save what was recorded.",
+            (DownloadStatus.Queued, { IsLive: true, RecordingStopped: true }) => "Recording stopped: waiting to save what was recorded",
+            (DownloadStatus.Paused, { IsLive: true }) =>
+                "Live stream, paused: what is broadcast meanwhile is missed. Resume to carry on, or stop recording to save it.",
+            _ => quality is null ? $"Stream · {Item.Url.Host}" : $"Stream · {quality} · {Item.Url.Host}",
+        };
     }
 }

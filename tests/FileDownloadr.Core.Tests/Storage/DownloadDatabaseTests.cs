@@ -48,6 +48,7 @@ public sealed class DownloadDatabaseTests : IDisposable
         Assert.Equal(state.Error, loaded.Error);
         Assert.Equal(state.CreatedAt, loaded.CreatedAt);
         Assert.True(loaded.ReplaceExisting);
+        Assert.Null(loaded.Stream);
         Assert.Equal(
             state.Segments.Select(s => (s.Start, s.End, s.Downloaded)),
             loaded.Segments.Select(s => (s.Start, s.End, s.Downloaded)));
@@ -289,7 +290,7 @@ public sealed class DownloadDatabaseTests : IDisposable
         var state = Sample(DateTimeOffset.UtcNow);
         await Open().States.SaveAsync(state);
         await Open().History.AddAsync(finished);
-        await ExecuteAsync("ALTER TABLE downloads DROP COLUMN replace_existing; PRAGMA user_version = 1"); // As version 1 left it.
+        await ExecuteAsync("ALTER TABLE downloads DROP COLUMN stream; ALTER TABLE downloads DROP COLUMN replace_existing; PRAGMA user_version = 1"); // As version 1 left it.
 
         var loaded = Assert.Single(await Open().States.LoadAllAsync());
 
@@ -299,6 +300,54 @@ public sealed class DownloadDatabaseTests : IDisposable
         loaded.ReplaceExisting = true;
         await Open().States.SaveAsync(loaded);
         Assert.True((await Open().States.LoadAsync(state.Id))!.ReplaceExisting);
+    }
+
+    [Fact]
+    public async Task ADatabaseFromVersion2_IsUpgraded_AndCanThenHoldStreams()
+    {
+        var state = Sample(DateTimeOffset.UtcNow);
+        state.ReplaceExisting = true;
+        await Open().States.SaveAsync(state);
+        await ExecuteAsync("ALTER TABLE downloads DROP COLUMN stream; PRAGMA user_version = 2"); // As version 2 left it.
+
+        var loaded = Assert.Single(await Open().States.LoadAllAsync());
+
+        Assert.Equal((state.Id, true), (loaded.Id, loaded.ReplaceExisting));
+        Assert.Null(loaded.Stream);
+        Assert.Equal(DownloadDatabase.SchemaVersion, await ScalarAsync("PRAGMA user_version"));
+        loaded.Stream = new StreamDownload { Playlist = new Uri("https://media.example.test/a.m3u8") };
+        await Open().States.SaveAsync(loaded);
+        Assert.Equal(loaded.Stream.Playlist, (await Open().States.LoadAsync(state.Id))!.Stream!.Playlist);
+    }
+
+    [Fact]
+    public async Task AStreamDownload_RoundTripsWhatItNeedsToCarryOn()
+    {
+        var state = Sample(DateTimeOffset.UtcNow);
+        state.Segments = [];
+        state.Stream = new StreamDownload
+        {
+            Playlist = new Uri("https://media.example.test/show/720p/index.m3u8?token=a%20b"),
+            AudioPlaylist = new Uri("https://audio.example.test/en.m3u8"),
+            Height = 720,
+            FrameRate = 59.94,
+            IsLive = true,
+            StopRecording = true,
+            SavedBytes = 123_456_789_012,
+            SegmentsDone = 40,
+            SegmentsKnown = 41,
+        };
+
+        await Open().States.SaveAsync(state);
+        var loaded = (await Open().States.LoadAsync(state.Id))!.Stream;
+
+        Assert.NotNull(loaded);
+        Assert.Equal(state.Stream.Playlist, loaded.Playlist);
+        Assert.Equal(state.Stream.Playlist.OriginalString, loaded.Playlist.OriginalString);
+        Assert.Equal(state.Stream.AudioPlaylist, loaded.AudioPlaylist);
+        Assert.Equal((720, 59.94, false, true, true), (loaded.Height, loaded.FrameRate, loaded.AudioOnly, loaded.IsLive, loaded.StopRecording));
+        Assert.Equal((123_456_789_012L, 40, 41), (loaded.SavedBytes, loaded.SegmentsDone, loaded.SegmentsKnown));
+        Assert.Equal(123_456_789_012L, (await Open().States.LoadAsync(state.Id))!.DownloadedBytes);
     }
 
     // ---- Importing the JSON files of earlier versions -----------------------------------------

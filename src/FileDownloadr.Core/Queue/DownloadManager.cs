@@ -229,6 +229,50 @@ public sealed class DownloadManager : IAsyncDisposable
         Pump();
     }
 
+    /// <summary>
+    /// Stops recording a live stream and saves what has been recorded. A paused or failed recording is put back in the
+    /// queue to be saved (nothing more is recorded). Does nothing for other downloads (streams not yet known to be live
+    /// included), or once it has been asked.
+    /// </summary>
+    public async Task StopRecordingAsync(Guid id)
+    {
+        ThrowIfClosing();
+        Entry? entry;
+        CancellationTokenSource? stop;
+        DownloadState? toSave = null;
+        lock (_lock)
+        {
+            entry = Get(id);
+            if (entry is null || entry.Removing || entry.State.Stream is null || !entry.IsLive || entry.RecordingStopped
+                || entry.Status == DownloadStatus.Completed)
+            {
+                return;
+            }
+
+            entry.RecordingStopped = true;
+            stop = entry.StopRecording;
+            if (entry.Run is null)
+            {
+                // Saved, so it is saved rather than recorded further whenever it runs next.
+                entry.State.Stream.StopRecording = true;
+                if (entry.Status is DownloadStatus.Paused or DownloadStatus.Failed)
+                {
+                    entry.Status = DownloadStatus.Queued;
+                    entry.WasInterrupted = false;
+                    entry.Error = null;
+                }
+
+                toSave = SnapshotStateForSaving(entry);
+            }
+        }
+
+        Cancel(stop);
+        if (toSave is not null)
+            await _engine.Store.SaveAsync(toSave).ConfigureAwait(false);
+        Publish(entry);
+        Pump();
+    }
+
     public Task PauseAllAsync()
     {
         List<Guid> ids;
@@ -413,8 +457,11 @@ public sealed class DownloadManager : IAsyncDisposable
                 entry.WasInterrupted = false;
                 entry.Error = null;
                 entry.Cancel = new CancellationTokenSource();
-                var token = entry.Cancel.Token;
-                entry.Run = Task.Run(() => RunAsync(entry, token), CancellationToken.None);
+                entry.StopRecording = new CancellationTokenSource();
+                if (entry.RecordingStopped)
+                    entry.StopRecording.Cancel();
+                var (token, stop) = (entry.Cancel.Token, entry.StopRecording.Token);
+                entry.Run = Task.Run(() => RunAsync(entry, stop, token), CancellationToken.None);
                 running++;
                 started.Add(entry);
             }
@@ -424,13 +471,13 @@ public sealed class DownloadManager : IAsyncDisposable
             Publish(entry);
     }
 
-    private async Task RunAsync(Entry entry, CancellationToken cancellationToken)
+    private async Task RunAsync(Entry entry, CancellationToken stopRecording, CancellationToken cancellationToken)
     {
         DownloadResult result;
         try
         {
             result = await _engine
-                .RunAsync(entry.State, new EntryProgress(this, entry), entry.Limiter, cancellationToken)
+                .RunAsync(entry.State, new EntryProgress(this, entry), entry.Limiter, stopRecording, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -446,8 +493,13 @@ public sealed class DownloadManager : IAsyncDisposable
             entry.Run = null;
             entry.Cancel?.Dispose();
             entry.Cancel = null;
+            entry.StopRecording?.Dispose();
+            entry.StopRecording = null;
             entry.BytesPerSecond = 0;
             entry.ActiveConnections = 0;
+            entry.Stage = null;
+            entry.JoinedFraction = null;
+            entry.IsLive |= entry.State.Stream?.IsLive == true;
             entry.DownloadedBytes = entry.State.DownloadedBytes;
             entry.TotalBytes = entry.State.TotalLength;
             entry.Error = result.Error;
@@ -461,6 +513,14 @@ public sealed class DownloadManager : IAsyncDisposable
             // The engine saved it as paused; save what it should be instead (queued, if it was resumed while stopping).
             if (!entry.Removing && entry.Status != result.Status && entry.Status is DownloadStatus.Queued)
                 toSave = SnapshotStateForSaving(entry);
+
+            // Recording was stopped as it was pausing: save that, so it is saved rather than recorded further.
+            if (!entry.Removing && entry.RecordingStopped && entry.State.Stream is { StopRecording: false } stream
+                && entry.Status != DownloadStatus.Completed)
+            {
+                stream.StopRecording = true;
+                toSave = SnapshotStateForSaving(entry);
+            }
 
             if (entry.Status == DownloadStatus.Completed)
             {
@@ -496,6 +556,9 @@ public sealed class DownloadManager : IAsyncDisposable
             entry.TotalBytes = progress.TotalBytes;
             entry.BytesPerSecond = progress.BytesPerSecond;
             entry.ActiveConnections = progress.ActiveConnections;
+            entry.Stage = progress.Stage;
+            entry.JoinedFraction = progress.JoinedFraction;
+            entry.IsLive |= progress.Stage == StreamStage.Recording;
         }
 
         Publish(entry);
@@ -552,13 +615,25 @@ public sealed class DownloadManager : IAsyncDisposable
         TotalBytes = entry.TotalBytes,
         BytesPerSecond = entry.Status == DownloadStatus.Downloading ? entry.BytesPerSecond : 0,
         ActiveConnections = entry.Status == DownloadStatus.Downloading ? entry.ActiveConnections : 0,
-        SupportsResume = entry.State.SupportsRanges,
+        SupportsResume = entry.State.SupportsRanges || entry.State.Stream is not null,
         SpeedLimit = entry.Limiter.BytesPerSecond,
         WasInterrupted = entry.WasInterrupted,
         Error = entry.Error,
         FinalPath = entry.FinalPath,
         CreatedAt = entry.State.CreatedAt,
         CompletedAt = entry.CompletedAt,
+        Stream = entry.State.Stream is { } stream
+            ? new StreamDetails
+            {
+                Height = stream.Height,
+                FrameRate = stream.FrameRate,
+                AudioOnly = stream.AudioOnly,
+                IsLive = entry.IsLive,
+                Stage = entry.Status == DownloadStatus.Downloading ? entry.Stage : null,
+                JoinedFraction = entry.Status == DownloadStatus.Downloading ? entry.JoinedFraction : null,
+                RecordingStopped = entry.RecordingStopped,
+            }
+            : null,
     };
 
     private static CompletedDownload ToCompletedDownload(Entry entry) => new()
@@ -609,6 +684,18 @@ public sealed class DownloadManager : IAsyncDisposable
         public Task? Run { get; set; }
 
         public CancellationTokenSource? Cancel { get; set; }
+
+        /// <summary>Cancelled to stop recording a live stream while it runs.</summary>
+        public CancellationTokenSource? StopRecording { get; set; }
+
+        /// <summary>For a stream: recording has been stopped (it may not have finished saving yet).</summary>
+        public bool RecordingStopped { get; set; } = state.Stream?.StopRecording == true;
+
+        public bool IsLive { get; set; } = state.Stream?.IsLive == true;
+
+        public StreamStage? Stage { get; set; }
+
+        public double? JoinedFraction { get; set; }
 
         // The state itself is only read while the download isn't running; progress reports keep these current.
         public long DownloadedBytes { get; set; } = state.DownloadedBytes;

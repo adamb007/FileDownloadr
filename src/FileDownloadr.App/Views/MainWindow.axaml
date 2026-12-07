@@ -103,6 +103,13 @@
                                 <TextBlock Text="Pause" />
                             </StackPanel>
                         </Button>
+                        <Button Classes="tool" Command="{Binding StopRecordingSelectedCommand}" IsVisible="{Binding CanStopRecordingSelected}"
+                                ToolTip.Tip="Stop recording the selected live stream, and save what has been recorded">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource StopIcon}" />
+                                <TextBlock Text="Stop recording" />
+                            </StackPanel>
+                        </Button>
                         <DropDownButton x:Name="SelectedSpeedLimitButton" Classes="tool" IsEnabled="{Binding CanLimitSelected}"
                                         ToolTip.Tip="Limit the speed of the selected download">
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -259,6 +266,8 @@
                                         <ContextMenu>
                                             <MenuItem Header="Resume" Command="{Binding ResumeCommand}" />
                                             <MenuItem Header="Pause" Command="{Binding PauseCommand}" />
+                                            <MenuItem Header="Stop recording" Command="{Binding StopRecordingCommand}"
+                                                      IsVisible="{Binding IsLive}" />
                                             <MenuItem Header="Speed limit" ItemsSource="{Binding SpeedLimitChoices}"
                                                       ItemTemplate="{StaticResource ChoiceTemplate}"
                                                       ItemContainerTheme="{StaticResource ChoiceMenuItem}" />
@@ -275,7 +284,8 @@
                                         <TextBlock Text="{Binding Detail}" Classes="secondary" Classes.error="{Binding IsFailed}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                    <TextBlock local:ColumnsPanel.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                                    <TextBlock local:ColumnsPanel.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                                     <StackPanel local:ColumnsPanel.Column="2" Spacing="3" VerticalAlignment="Center">
                                         <ProgressBar Value="{Binding Progress}" Maximum="100" MinWidth="0"
                                                      IsIndeterminate="{Binding IsIndeterminate}"
@@ -344,7 +354,8 @@
                                             <TextBlock Text="{Binding Detail}" Classes="secondary" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DockPanel>
-                                    <TextBlock local:ColumnsPanel.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" />
+                                    <TextBlock local:ColumnsPanel.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                                     <TextBlock local:ColumnsPanel.Column="2" Text="{Binding FinishedText}" VerticalAlignment="Center" />
                                 </local:ColumnsPanel>
                             </DataTemplate>

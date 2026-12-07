@@ -1,6 +1,8 @@
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Http;
 using FileDownloadr.Core.Storage;
+using FileDownloadr.Core.Streams;
+using FileDownloadr.Core.Streams.Hls;
 
 namespace FileDownloadr.Core.Downloads;
 
@@ -38,7 +40,12 @@ public sealed class DownloadEngine
 
     internal IDownloadStateStore Store { get; }
 
-    /// <summary>Checks the file on the server, decides the file name and segments, and saves a new download.</summary>
+    /// <summary>
+    /// Checks the link and saves a new download. A file is checked on the server (size, name, resuming) and split into
+    /// segments. A stream (an HLS playlist: a <c>.m3u8</c> link, or one the server says is a playlist) has its playlist
+    /// read and checked for protection, its quality chosen (see <see cref="DownloadRequest.ChooseStreamQuality"/>) and is
+    /// saved as an <c>.mp4</c>; one that is protected, or can't be saved, is refused here, before anything is downloaded.
+    /// </summary>
     public async Task<DownloadState> CreateAsync(DownloadRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -49,17 +56,57 @@ public sealed class DownloadEngine
             ? new Dictionary<string, string>()
             : new Dictionary<string, string>(request.Headers);
 
-        var info = await ProbeAsync(request.Url, headers, cancellationToken).ConfigureAwait(false);
+        if (HlsLinks.IsPlaylistLink(request.Url))
+            return await CreateStreamAsync(request, headers, cancellationToken).ConfigureAwait(false);
 
+        var info = await ProbeAsync(request.Url, headers, cancellationToken).ConfigureAwait(false);
+        if (HlsLinks.IsPlaylistType(info.ContentType))
+            return await CreateStreamAsync(request, headers, cancellationToken).ConfigureAwait(false);
+
+        var state = await NewStateAsync(request, headers, FileNameResolver.Resolve(info, request.FileName), cancellationToken)
+            .ConfigureAwait(false);
+        ApplyResourceInfo(state, info);
+
+        await Store.SaveAsync(state, cancellationToken).ConfigureAwait(false);
+        return state;
+    }
+
+    private async Task<DownloadState> CreateStreamAsync(
+        DownloadRequest request, Dictionary<string, string> headers, CancellationToken cancellationToken)
+    {
+        var downloader = new HlsDownloader(this, headers, request.MaxConnections);
+        var plan = await downloader.PlanAsync(request.Url, request.ChooseStreamQuality, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        StreamRemuxer.EnsureCanSave(plan);
+
+        string fileName = FileNameResolver.ForStream(request.Url, request.FileName, ".mp4");
+        var state = await NewStateAsync(request, headers, fileName, cancellationToken).ConfigureAwait(false);
+        state.ContentType = "video/mp4";
+        state.Stream = new StreamDownload
+        {
+            Playlist = plan.Playlist,
+            AudioPlaylist = plan.AudioPlaylist,
+            Height = plan.Variant?.Height,
+            FrameRate = plan.Variant?.FrameRate,
+            AudioOnly = plan.Variant is { HasVideo: false },
+        };
+
+        await Store.SaveAsync(state, cancellationToken).ConfigureAwait(false);
+        return state;
+    }
+
+    /// <summary>A new download's state: where it goes (asking about a name already taken) and its temporary file.</summary>
+    private async Task<DownloadState> NewStateAsync(
+        DownloadRequest request, Dictionary<string, string> headers, string fileName, CancellationToken cancellationToken)
+    {
         var id = Guid.NewGuid();
-        string fileName = FileNameResolver.Resolve(info, request.FileName);
         string destination = Destination(request, fileName);
         string path = Path.Combine(destination, fileName);
         bool replace = request.WhenFileExists is { } ask && File.Exists(path)
             && await ask(path, cancellationToken).ConfigureAwait(false) == FileExistsAction.Replace;
 
         Directory.CreateDirectory(_tempDirectory);
-        var state = new DownloadState
+        return new DownloadState
         {
             Id = id,
             Url = request.Url,
@@ -70,10 +117,6 @@ public sealed class DownloadEngine
             TempFilePath = Path.Combine(_tempDirectory, $"{id:N}.part"),
             MaxConnections = Math.Clamp(request.MaxConnections, 1, DownloadRequest.MaxAllowedConnections),
         };
-        ApplyResourceInfo(state, info);
-
-        await Store.SaveAsync(state, cancellationToken).ConfigureAwait(false);
-        return state;
     }
 
     /// <summary>
@@ -87,15 +130,30 @@ public sealed class DownloadEngine
         DownloadState state,
         IProgress<DownloadProgress>? progress = null,
         SpeedLimiter? speedLimiter = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RunAsync(state, progress, speedLimiter, CancellationToken.None, cancellationToken);
+
+    /// <summary>
+    /// Starts or resumes a download and runs it to completion, as above. For a live stream, cancelling
+    /// <paramref name="stopRecording"/> stops recording it and saves what has been recorded (it is saved, so a paused
+    /// recording that runs again is saved rather than recorded further).
+    /// </summary>
+    public Task<DownloadResult> RunAsync(
+        DownloadState state,
+        IProgress<DownloadProgress>? progress,
+        SpeedLimiter? speedLimiter,
+        CancellationToken stopRecording,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return new DownloadRun(this, state, progress, speedLimiter).ExecuteAsync(cancellationToken);
+        return state.Stream is not null
+            ? new StreamRun(this, state, progress, speedLimiter).ExecuteAsync(stopRecording, cancellationToken)
+            : new DownloadRun(this, state, progress, speedLimiter).ExecuteAsync(cancellationToken);
     }
 
     /// <summary>
-    /// Cancels an unfinished download for good: deletes its partial file and its saved progress.
-    /// Pause it first; while it's still running the partial file is in use and an <see cref="IOException"/>
+    /// Cancels an unfinished download for good: deletes its partial file (and a stream's saved pieces) and its saved
+    /// progress. Pause it first; while it's still running the partial file is in use and an <see cref="IOException"/>
     /// is thrown, leaving everything as it was.
     /// </summary>
     public async Task RemoveAsync(DownloadState state, CancellationToken cancellationToken = default)
@@ -107,11 +165,28 @@ public sealed class DownloadEngine
         string temp = Path.GetFullPath(state.TempFilePath);
         bool isOurs = string.Equals(Path.GetDirectoryName(temp), _tempDirectory, PathComparison)
             && string.Equals(Path.GetExtension(temp), ".part", StringComparison.OrdinalIgnoreCase);
-        if (isOurs && File.Exists(temp))
-            File.Delete(temp); // First, so a file still in use leaves the saved progress intact.
+        if (isOurs)
+        {
+            // First, so a file still in use leaves the saved progress intact.
+            if (File.Exists(temp))
+                File.Delete(temp);
+            File.Delete(temp + ".samples"); // A stream's, if joining was cut short.
+        }
+
+        if (state.Stream is not null && Directory.Exists(StreamFolder(state.Id)))
+            Directory.Delete(StreamFolder(state.Id), recursive: true);
 
         await Store.DeleteAsync(state.Id, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Where a stream download keeps its pieces until they are joined: a folder named after its id in the temp folder
+    /// (never a path from saved state).
+    /// </summary>
+    internal string StreamFolder(Guid id) => Path.Combine(_tempDirectory, "streams", id.ToString("N"));
+
+    /// <summary>How long to wait between reloads of a live playlist; by default its target duration (tests shorten it).</summary>
+    internal TimeSpan? StreamReloadInterval { get; init; }
 
     /// <summary>The folder a new download is saved in: the one asked for, or the subfolder chosen for its file name.</summary>
     private static string Destination(DownloadRequest request, string fileName)

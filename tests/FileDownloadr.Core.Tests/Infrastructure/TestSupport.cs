@@ -118,6 +118,10 @@ internal sealed class EngineHarness : IDisposable
 
     public FakeFileServer Server { get; }
 
+    /// <summary>Serves stream links (playlists and segments) at <see cref="FakeStreamServer.Host"/>; everything else goes to
+    /// <see cref="Server"/>.</summary>
+    public FakeStreamServer Streams { get; } = new();
+
     public DownloadEngineOptions Options { get; }
 
     public DownloadEngine Engine { get; }
@@ -137,9 +141,12 @@ internal sealed class EngineHarness : IDisposable
     /// <summary>A new engine with its own HttpClient and store, as a restarted app would have.</summary>
     public DownloadEngine CreateEngine(DownloadEngineOptions? options = null)
     {
-        var client = new HttpClient(Server, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+        var client = new HttpClient(new HostRouter(Server, Streams)) { Timeout = Timeout.InfiniteTimeSpan };
         _clients.Add(client);
-        return new DownloadEngine(client, OpenStore(), TempDirectory, options ?? Options);
+        return new DownloadEngine(client, OpenStore(), TempDirectory, options ?? Options)
+        {
+            StreamReloadInterval = TimeSpan.FromMilliseconds(20),
+        };
     }
 
     public DownloadRequest Request(
@@ -193,4 +200,14 @@ internal sealed class EngineHarness : IDisposable
         Server.Dispose();
         _root.Dispose();
     }
+}
+
+/// <summary>Sends requests for the stream server's host to it, and the rest to the file server.</summary>
+internal sealed class HostRouter(FakeFileServer files, FakeStreamServer streams) : HttpMessageHandler
+{
+    private readonly HttpMessageInvoker _files = new(files, disposeHandler: false);
+    private readonly HttpMessageInvoker _streams = new(streams, disposeHandler: false);
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        (request.RequestUri!.Host == new Uri(FakeStreamServer.Host).Host ? _streams : _files).SendAsync(request, cancellationToken);
 }
