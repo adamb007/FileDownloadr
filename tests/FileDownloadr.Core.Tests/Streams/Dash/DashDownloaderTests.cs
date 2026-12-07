@@ -310,7 +310,7 @@ public sealed class DashDownloaderTests : IDisposable
         var downloader = Downloader();
         var plan = await downloader.PlanAsync(FakeStreamServer.Url("/live/manifest.mpd"));
         var recording = downloader.DownloadAsync(plan, Folder, reports, stop.Token);
-        await Wait.UntilAsync(() => File.Exists(Path.Combine(Folder, "main", "segments.txt")) && File.ReadAllLines(Path.Combine(Folder, "main", "segments.txt")).Length >= 6);
+        await Wait.UntilAsync(() => Wait.LinesIn(Path.Combine(Folder, "main", "segments.txt")) >= 6);
         await stop.CancelAsync();
         var saved = await recording;
 
@@ -339,7 +339,7 @@ public sealed class DashDownloaderTests : IDisposable
         using (var pause = new CancellationTokenSource())
         {
             var first = Downloader().DownloadAsync(plan, Folder, cancellationToken: pause.Token);
-            await Wait.UntilAsync(() => File.Exists(list) && File.ReadAllLines(list).Length >= 4);
+            await Wait.UntilAsync(() => Wait.LinesIn(list) >= 4);
             await pause.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         }

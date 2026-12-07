@@ -42,6 +42,25 @@ internal static class TestData
 
 internal static class Wait
 {
+    /// <summary>How many lines a file being appended to has so far (0 if it isn't there yet or is being written just now),
+    /// for waiting on a stream's segments.txt while pieces are still being saved.</summary>
+    public static int LinesIn(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            int lines = 0;
+            while (reader.ReadLine() is not null)
+                lines++;
+            return lines;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
     public static async Task UntilAsync(Func<bool> condition, TimeSpan? timeout = null)
     {
         var limit = timeout ?? TimeSpan.FromSeconds(15);

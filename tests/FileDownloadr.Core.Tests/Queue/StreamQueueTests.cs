@@ -90,8 +90,7 @@ public sealed class StreamQueueTests : IAsyncLifetime
     /// <summary>Segments listed for joining so far (those a resumed recording keeps).</summary>
     private int Listed(Guid id)
     {
-        string list = Path.Combine(_engine.StreamFolder(id), "main", "segments.txt");
-        return File.Exists(list) ? File.ReadAllLines(list).Length : 0;
+        return Wait.LinesIn(Path.Combine(_engine.StreamFolder(id), "main", "segments.txt"));
     }
 
     [Fact]

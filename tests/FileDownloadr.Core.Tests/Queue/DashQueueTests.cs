@@ -89,8 +89,7 @@ public sealed class DashQueueTests : IAsyncLifetime
 
     private int Listed(Guid id)
     {
-        string list = Path.Combine(_engine.StreamFolder(id), "main", "segments.txt");
-        return File.Exists(list) ? File.ReadAllLines(list).Length : 0;
+        return Wait.LinesIn(Path.Combine(_engine.StreamFolder(id), "main", "segments.txt"));
     }
 
     [Fact]
