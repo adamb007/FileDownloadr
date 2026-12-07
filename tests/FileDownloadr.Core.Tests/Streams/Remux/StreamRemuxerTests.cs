@@ -242,25 +242,36 @@ public sealed class StreamRemuxerTests : IDisposable
     }
 
     [Fact]
-    public void StreamsThatNeedWebMOrMkv_AreRefusedBeforeDownloading()
+    public void StreamsThatNeedWebMOrMkv_CanBeSaved_ExceptDolbyVisionOutsideMp4()
     {
         var url = new Uri("https://cdn.example.com/video.m3u8");
 
         StreamRemuxer.EnsureCanSave(new HlsStreamPlan { Playlist = url, Container = StreamContainer.Mp4 });
-        var error = Assert.Throws<StreamFormatException>(() => StreamRemuxer.EnsureCanSave(new HlsStreamPlan { Playlist = url, Container = StreamContainer.WebM }));
+        StreamRemuxer.EnsureCanSave(new HlsStreamPlan { Playlist = url, Container = StreamContainer.WebM });
+        StreamRemuxer.EnsureCanSave(StreamContainer.Mkv, ["avc1.640028", "opus"]);
+        StreamRemuxer.EnsureCanSave(StreamContainer.Mp4, ["dvh1.05.06", "ec-3"]);
+        var error = Assert.Throws<StreamFormatException>(() => StreamRemuxer.EnsureCanSave(StreamContainer.Mkv, ["dvh1.05.06", "opus"]));
 
-        Assert.Equal("The stream couldn't be saved: its codecs need WebM, which can't be written yet.", error.Message);
+        Assert.Equal("The stream couldn't be saved: its codecs (dvh1.05.06, opus) need an MKV file, which can't hold Dolby Vision.", error.Message);
+        Assert.False(StreamRemuxer.CanSave(StreamContainer.Mkv, ["dvh1.05.06", "opus"]));
+        Assert.True(StreamRemuxer.CanSave(StreamContainer.WebM, ["vp09.00.40.08", "opus"]));
     }
 
     [Fact]
-    public async Task CodecsThatNeedWebM_CantBeSavedAsMp4()
+    public async Task ACodecThatCantBeCarriedOverToWebMOrMkv_IsRefusedWithAReason()
     {
-        string init = Save(Init(1000, new Track(1, "vide", 90000, Streams.Mp4.Box("vp09", new byte[78])), new Track(2, "soun", 48000, AudioEntry("Opus"))));
+        string noOpusConfig = Save(Init(1000, new Track(1, "vide", 90000, Streams.Mp4.Box("vp09", new byte[78])), new Track(2, "soun", 48000, AudioEntry("Opus"))));
+        string mpeg4Visual = Save(Init(1000, new Track(1, "vide", 90000, Streams.Mp4.Box("mp4v", new byte[78]))));
+        byte[] segment = Segment(new Fragment(1, 0, Samples(2, 10, 3000, 1)), new Fragment(2, 0, Samples(2, 10, 960, 2)));
 
         var error = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(
-            Download(Saved(StreamTrackKind.Main, init, [Segment(new Fragment(1, 0, Samples(2, 10, 3000, 1)), new Fragment(2, 0, Samples(2, 10, 960, 2)))])), Output));
+            Download(Saved(StreamTrackKind.Main, noOpusConfig, [segment])), Output));
+        var unknown = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(
+            Download(Saved(StreamTrackKind.Main, mpeg4Visual, [Segment(new Fragment(1, 0, Samples(2, 10, 3000, 1)))])), Output));
 
-        Assert.Contains("(vp09, Opus) need WebM or MKV", error.Message);
+        Assert.Contains("has no \"dOps\" box", error.Message);
+        Assert.Equal("The stream couldn't be saved: its codec (mp4v) can't be saved in a WebM or MKV file.", unknown.Message);
+        Assert.False(File.Exists(Output));
     }
 
     [Fact]
