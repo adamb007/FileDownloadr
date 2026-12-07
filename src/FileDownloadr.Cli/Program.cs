@@ -10,12 +10,13 @@ const string Usage = """
       filedownloadr <url> [--output <folder>] [--connections <1-32>] [--name <file name>] [--limit <speed>]
       filedownloadr --list
       filedownloadr --cancel <url> [--output <folder>]
-      filedownloadr <stream.m3u8> [--max-height <pixels>] [--output <folder>] [--connections <1-32>] [--name <file name>] [--limit <speed>]
+      filedownloadr <stream.m3u8|stream.mpd> [--max-height <pixels>] [--record-seconds <n>] [--output <folder>] [--connections <1-32>] [--name <file name>] [--limit <speed>]
 
     Press Ctrl+C to pause. Run the same command again to resume.
     --cancel deletes an unfinished download's progress and partial file.
     --limit caps the speed, e.g. 500K or 2M (bytes per second).
-    A .m3u8 link is downloaded as a stream (best quality) and saved as one file; Ctrl+C stops a live recording.
+    A .m3u8 (HLS) or .mpd (DASH) link is downloaded as a stream (best quality) and saved as one file; Ctrl+C
+    stops a live recording, as does --record-seconds once it has recorded for that long.
     """;
 
 if (!CliArgs.TryParse(args, out var options, out var error))

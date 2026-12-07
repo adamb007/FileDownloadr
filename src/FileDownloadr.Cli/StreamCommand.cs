@@ -4,14 +4,15 @@ using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Storage;
 using FileDownloadr.Core.Streams;
+using FileDownloadr.Core.Streams.Dash;
 using FileDownloadr.Core.Streams.Hls;
 
 namespace FileDownloadr.Cli;
 
-/// <summary>Downloads an HLS stream (a .m3u8 link) and saves it as one file.</summary>
+/// <summary>Downloads an HLS stream (a .m3u8 link) or a DASH stream (a .mpd link) and saves it as one file.</summary>
 internal static class StreamCommand
 {
-    public static bool IsStream(Uri url) => HlsLinks.IsPlaylistLink(url);
+    public static bool IsStream(Uri url) => HlsLinks.IsPlaylistLink(url) || DashLinks.IsManifestLink(url);
 
     public static async Task<int> RunAsync(DownloadEngine engine, CliArgs options, string outputDirectory)
     {
@@ -37,38 +38,38 @@ internal static class StreamCommand
         // The same link to the same folder always uses the same work folder, so running again resumes.
         string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{url.AbsoluteUri}|{outputDirectory}")))[..16];
         string work = Path.Combine(AppFolders.Temp, "streams", id.ToLowerInvariant());
-        var downloader = new HlsDownloader(engine, connections: options.Connections);
         engine.SpeedLimiter.BytesPerSecond = options.SpeedLimit;
+        bool dash = DashLinks.IsManifestLink(url);
 
         try
         {
-            Console.WriteLine("Reading the playlist...");
-            var plan = await downloader.PlanAsync(url, maxHeight: options.MaxHeight, cancellationToken: pause.Token);
-            if (plan.Variant is { } variant)
-            {
-                Console.WriteLine($"Quality:     {variant.Resolution ?? "audio only"}, {ConsoleProgress.FormatBytes(variant.Bandwidth / 8)}/s" +
-                    (variant.Codecs.Count > 0 ? $" ({string.Join(", ", variant.Codecs)})" : ""));
-            }
-
-            StreamRemuxer.EnsureCanSave(plan);
-            Console.WriteLine($"Audio:       {(plan.AudioPlaylist is null ? "in the video stream" : "separate track")}");
+            Console.WriteLine(dash ? "Reading the manifest..." : "Reading the playlist...");
+            var download = dash
+                ? await PlanDashAsync(engine, options, work, stop.Token, pause.Token)
+                : await PlanHlsAsync(engine, options, work, stop.Token, pause.Token);
             Console.WriteLine($"Saving to:   {outputDirectory}");
             Console.WriteLine();
 
             var started = DateTime.UtcNow;
             var progress = new SyncProgress<StreamFetchProgress>(p =>
             {
-                live = p.IsLive;
+                if (p.IsLive && !live)
+                {
+                    live = true;
+                    if (options.RecordSeconds is { } seconds)
+                        stop.CancelAfter(TimeSpan.FromSeconds(seconds));
+                }
+
                 string share = p.Fraction is double fraction ? $"{fraction * 100,5:0.0}%" : "  live";
                 Console.Write($"\r{share}  {p.SegmentsDone}/{p.SegmentsKnown} segments  {ConsoleProgress.FormatBytes(p.BytesDownloaded)}   " +
                     (live ? "(Ctrl+C to stop recording)" : ""));
             });
-            var download = await downloader.DownloadAsync(plan, work, progress, stop.Token, pause.Token);
+            var saved = await download(progress);
             Console.WriteLine();
 
             Console.WriteLine("Joining the segments...");
             string partial = Path.Combine(work, "output.part");
-            var container = await StreamRemuxer.RemuxAsync(download, partial, cancellationToken: pause.Token);
+            var container = await StreamRemuxer.RemuxAsync(saved, partial, cancellationToken: pause.Token);
             string extension = container switch { StreamContainer.WebM => ".webm", StreamContainer.Mkv => ".mkv", _ => ".mp4" };
             string name = FileNameResolver.ForStream(url, options.FileName, extension);
 
@@ -79,8 +80,8 @@ internal static class StreamCommand
 
             var elapsed = DateTime.UtcNow - started;
             Console.WriteLine($"Done: {path}");
-            Console.WriteLine($"Downloaded {ConsoleProgress.FormatBytes(download.BytesDownloaded)} in {ConsoleProgress.FormatDuration(elapsed)}" +
-                $", {download.Tracks.Count} track(s), {ConsoleProgress.FormatDuration(download.Tracks[0].Duration)} long");
+            Console.WriteLine($"Downloaded {ConsoleProgress.FormatBytes(saved.BytesDownloaded)} in {ConsoleProgress.FormatDuration(elapsed)}" +
+                $", {saved.Tracks.Count} track(s), {ConsoleProgress.FormatDuration(saved.Tracks[0].Duration)} long");
             return 0;
         }
         catch (OperationCanceledException)
@@ -103,6 +104,41 @@ internal static class StreamCommand
             return 1;
         }
     }
+
+    private static async Task<Func<IProgress<StreamFetchProgress>, Task<SavedStream>>> PlanHlsAsync(
+        DownloadEngine engine, CliArgs options, string work, CancellationToken stop, CancellationToken pause)
+    {
+        var downloader = new HlsDownloader(engine, connections: options.Connections);
+        var plan = await downloader.PlanAsync(options.Url!, maxHeight: options.MaxHeight, cancellationToken: pause);
+        if (plan.Variant is { } variant)
+            WriteQuality(variant.Resolution, variant.Bandwidth, variant.Codecs);
+
+        StreamRemuxer.EnsureCanSave(plan);
+        Console.WriteLine($"Audio:       {(plan.AudioPlaylist is null ? "in the video stream" : "separate track")}");
+        return progress => downloader.DownloadAsync(plan, work, progress, stop, pause);
+    }
+
+    private static async Task<Func<IProgress<StreamFetchProgress>, Task<SavedStream>>> PlanDashAsync(
+        DownloadEngine engine, CliArgs options, string work, CancellationToken stop, CancellationToken pause)
+    {
+        var downloader = new DashDownloader(engine, connections: options.Connections);
+        var plan = await downloader.PlanAsync(options.Url!, maxHeight: options.MaxHeight, cancellationToken: pause);
+        if (plan.Quality is { } quality)
+            WriteQuality(quality.HasVideo ? quality.Resolution ?? "video" : null, quality.Bandwidth, quality.Codecs);
+
+        StreamRemuxer.EnsureCanSave(plan.Container, plan.Codecs);
+        string audio = plan.Audio is { } track ? $"separate track ({track.Language ?? "language not given"})"
+            : plan.Main.ContentType == DashContentType.Audio ? "audio only"
+            : "none separate";
+        Console.WriteLine($"Audio:       {audio}");
+        if (plan.IsLive)
+            Console.WriteLine("Live:        recording" + (options.RecordSeconds is { } seconds ? $" for {seconds} s" : " until it ends, or Ctrl+C"));
+        return progress => downloader.DownloadAsync(plan, work, progress, stop, pause);
+    }
+
+    private static void WriteQuality(string? resolution, long bandwidth, IReadOnlyList<string> codecs) =>
+        Console.WriteLine($"Quality:     {resolution ?? "audio only"}, {ConsoleProgress.FormatBytes(bandwidth / 8)}/s" +
+            (codecs.Count > 0 ? $" ({string.Join(", ", codecs)})" : ""));
 
     /// <summary>Reports straight away on the calling thread (Progress&lt;T&gt; would post them out of order).</summary>
     private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>

@@ -2,6 +2,7 @@ using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Http;
 using FileDownloadr.Core.Storage;
 using FileDownloadr.Core.Streams;
+using FileDownloadr.Core.Streams.Dash;
 using FileDownloadr.Core.Streams.Hls;
 
 namespace FileDownloadr.Core.Downloads;
@@ -42,7 +43,8 @@ public sealed class DownloadEngine
 
     /// <summary>
     /// Checks the link and saves a new download. A file is checked on the server (size, name, resuming) and split into
-    /// segments. A stream (an HLS playlist: a <c>.m3u8</c> link, or one the server says is a playlist) has its playlist
+    /// segments. A stream (an HLS playlist: a <c>.m3u8</c> link, or one the server says is a playlist; or a DASH manifest: an
+    /// <c>.mpd</c> link, or one the server calls <c>application/dash+xml</c>) has its playlist or manifest
     /// read and checked for protection, its quality chosen (see <see cref="DownloadRequest.ChooseStreamQuality"/>) and is
     /// saved as an <c>.mp4</c>; one that is protected, or can't be saved, is refused here, before anything is downloaded.
     /// </summary>
@@ -58,10 +60,14 @@ public sealed class DownloadEngine
 
         if (HlsLinks.IsPlaylistLink(request.Url))
             return await CreateStreamAsync(request, headers, cancellationToken).ConfigureAwait(false);
+        if (DashLinks.IsManifestLink(request.Url))
+            return await CreateDashStreamAsync(request, headers, cancellationToken).ConfigureAwait(false);
 
         var info = await ProbeAsync(request.Url, headers, cancellationToken).ConfigureAwait(false);
         if (HlsLinks.IsPlaylistType(info.ContentType))
             return await CreateStreamAsync(request, headers, cancellationToken).ConfigureAwait(false);
+        if (DashLinks.IsManifestType(info.ContentType))
+            return await CreateDashStreamAsync(request, headers, cancellationToken).ConfigureAwait(false);
 
         var state = await NewStateAsync(request, headers, FileNameResolver.Resolve(info, request.FileName), cancellationToken)
             .ConfigureAwait(false);
@@ -89,6 +95,43 @@ public sealed class DownloadEngine
             Height = plan.Variant?.Height,
             FrameRate = plan.Variant?.FrameRate,
             AudioOnly = plan.Variant is { HasVideo: false },
+        };
+
+        await Store.SaveAsync(state, cancellationToken).ConfigureAwait(false);
+        return state;
+    }
+
+    /// <summary>
+    /// A DASH stream (a <c>.mpd</c> link, or one the server says is a manifest): its manifest read and checked for
+    /// protection, its quality chosen, refused here if it can't be saved.
+    /// </summary>
+    private async Task<DownloadState> CreateDashStreamAsync(
+        DownloadRequest request, Dictionary<string, string> headers, CancellationToken cancellationToken)
+    {
+        var downloader = new DashDownloader(this, headers, request.MaxConnections) { Clock = StreamClock };
+        var plan = await downloader.PlanAsync(request.Url, request.ChooseStreamQuality, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        StreamRemuxer.EnsureCanSave(plan.Container, plan.Codecs);
+
+        var (extension, contentType) = plan.Container switch
+        {
+            StreamContainer.WebM => (".webm", "video/webm"),
+            StreamContainer.Mkv => (".mkv", "video/x-matroska"),
+            _ => (".mp4", "video/mp4"),
+        };
+        string fileName = FileNameResolver.ForStream(request.Url, request.FileName, extension);
+        var state = await NewStateAsync(request, headers, fileName, cancellationToken).ConfigureAwait(false);
+        state.ContentType = contentType;
+        state.Stream = new StreamDownload
+        {
+            Format = StreamFormat.Dash,
+            Playlist = plan.Manifest,
+            Representation = plan.Main,
+            AudioRepresentation = plan.Audio,
+            Height = plan.Quality?.Height,
+            FrameRate = plan.Quality?.FrameRate,
+            AudioOnly = plan.Quality is { HasVideo: false },
+            IsLive = plan.IsLive,
         };
 
         await Store.SaveAsync(state, cancellationToken).ConfigureAwait(false);
@@ -187,6 +230,9 @@ public sealed class DownloadEngine
 
     /// <summary>How long to wait between reloads of a live playlist; by default its target duration (tests shorten it).</summary>
     internal TimeSpan? StreamReloadInterval { get; init; }
+
+    /// <summary>The clock live DASH pieces are worked out by (tests use their own).</summary>
+    internal TimeProvider StreamClock { get; init; } = TimeProvider.System;
 
     /// <summary>The folder a new download is saved in: the one asked for, or the subfolder chosen for its file name.</summary>
     private static string Destination(DownloadRequest request, string fileName)

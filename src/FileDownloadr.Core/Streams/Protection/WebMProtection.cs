@@ -46,7 +46,10 @@ internal static class WebMProtection
             }
             else if (size > length)
             {
-                return ProtectionCheck.Uncertain("The WebM segment ends part-way through an element.");
+                // Only the segment may carry on past the data: the init bytes of a whole file (DASH SegmentBase) end
+                // before its clusters. Everything of it that is there is still checked, and must fit.
+                if (id != Segment || depth > 0)
+                    return ProtectionCheck.Uncertain("The WebM segment ends part-way through an element.");
             }
             else
             {

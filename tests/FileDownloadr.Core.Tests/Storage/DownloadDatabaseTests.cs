@@ -1,5 +1,6 @@
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Storage;
+using FileDownloadr.Core.Streams.Dash;
 using FileDownloadr.Core.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 
@@ -348,6 +349,58 @@ public sealed class DownloadDatabaseTests : IDisposable
         Assert.Equal((720, 59.94, false, true, true), (loaded.Height, loaded.FrameRate, loaded.AudioOnly, loaded.IsLive, loaded.StopRecording));
         Assert.Equal((123_456_789_012L, 40, 41), (loaded.SavedBytes, loaded.SegmentsDone, loaded.SegmentsKnown));
         Assert.Equal(123_456_789_012L, (await Open().States.LoadAsync(state.Id))!.DownloadedBytes);
+        Assert.Equal(StreamFormat.Hls, loaded.Format);
+        Assert.Null(loaded.Representation);
+    }
+
+    [Fact]
+    public async Task ADashStreamDownload_RoundTripsTheRepresentationsChosen()
+    {
+        var state = Sample(DateTimeOffset.UtcNow);
+        state.Segments = [];
+        state.Stream = new StreamDownload
+        {
+            Format = StreamFormat.Dash,
+            Playlist = new Uri("https://media.example.test/show/manifest.mpd?token=a%20b"),
+            Representation = new DashRepresentationKey
+            {
+                Id = "video=2400000",
+                ContentType = DashContentType.Video,
+                AdaptationSetPosition = 1,
+                Width = 1280,
+                Height = 720,
+                Bandwidth = 2_400_000,
+                Codecs = "avc1.64001f",
+            },
+            AudioRepresentation = new DashRepresentationKey { ContentType = DashContentType.Audio, Language = "en", Bandwidth = 128_000, Codecs = "mp4a.40.2" },
+            Height = 720,
+            IsLive = true,
+        };
+
+        await Open().States.SaveAsync(state);
+        var loaded = (await Open().States.LoadAsync(state.Id))!.Stream!;
+
+        Assert.Equal(StreamFormat.Dash, loaded.Format);
+        Assert.Equal(state.Stream.Playlist.OriginalString, loaded.Playlist.OriginalString);
+        Assert.Null(loaded.AudioPlaylist);
+        Assert.Equal(state.Stream.Representation, loaded.Representation);
+        Assert.Equal(state.Stream.AudioRepresentation, loaded.AudioRepresentation);
+        Assert.Null(loaded.AudioRepresentation!.Id);
+        Assert.True(loaded.IsLive);
+    }
+
+    [Fact]
+    public async Task AStreamSavedBeforeDash_LoadsAsHls()
+    {
+        var state = Sample(DateTimeOffset.UtcNow);
+        state.Segments = [];
+        state.Stream = new StreamDownload { Playlist = new Uri("https://media.example.test/a.m3u8") };
+        await Open().States.SaveAsync(state);
+        await ExecuteAsync("""UPDATE downloads SET stream = '{"playlist":"https://media.example.test/a.m3u8","height":720,"isLive":false}'""");
+
+        var loaded = (await Open().States.LoadAsync(state.Id))!.Stream!;
+
+        Assert.Equal((StreamFormat.Hls, 720, null), (loaded.Format, loaded.Height, loaded.Representation));
     }
 
     // ---- Importing the JSON files of earlier versions -----------------------------------------
