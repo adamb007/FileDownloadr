@@ -23,6 +23,9 @@ internal sealed class CliArgs
     /// <summary>For streams: the tallest picture wanted, such as 720.</summary>
     public int? MaxHeight { get; private set; }
 
+    /// <summary>For streams: save the pieces joined as they are, in the stream's own format, instead of remuxing them.</summary>
+    public bool KeepFormat { get; private set; }
+
     /// <summary>Returns false with a null error when help was requested.</summary>
     public static bool TryParse(string[] args, out CliArgs result, out string? error)
     {
@@ -40,6 +43,9 @@ internal sealed class CliArgs
                     return false;
                 case "--cancel":
                     result.Cancel = true;
+                    break;
+                case "--keep-format":
+                    result.KeepFormat = true;
                     break;
                 case "--list":
                     result.List = true;

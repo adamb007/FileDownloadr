@@ -18,6 +18,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         DownloadFolder = settings.DownloadFolder;
         SortIntoFolders = settings.SortIntoFolders;
         IfFileExists = settings.IfFileExists;
+        StreamOutput = settings.StreamOutput;
         Categories = [.. settings.Categories.Select(c => new CategoryEditor(this, c.Folder, c.Extensions))];
         Connections = settings.Connections;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
@@ -74,6 +75,33 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>How streams are saved; shown as two radio buttons.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemuxStreams), nameof(KeepStreamFormat))]
+    public partial StreamOutput StreamOutput { get; set; }
+
+    /// <summary>Streams are saved as one MP4 (or WebM) file: the usual choice.</summary>
+    public bool RemuxStreams
+    {
+        get => StreamOutput == StreamOutput.Remux;
+        set
+        {
+            if (value)
+                StreamOutput = StreamOutput.Remux;
+        }
+    }
+
+    /// <summary>Streams are saved in their own format, their pieces joined as they were sent.</summary>
+    public bool KeepStreamFormat
+    {
+        get => StreamOutput == StreamOutput.Original;
+        set
+        {
+            if (value)
+                StreamOutput = StreamOutput.Original;
+        }
+    }
+
     /// <summary>Why the settings can't be saved yet, such as a folder name that can't be used.</summary>
     [ObservableProperty]
     public partial string? Error { get; private set; }
@@ -109,6 +137,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         DownloadFolder = DownloadFolder.Trim(),
         SortIntoFolders = SortIntoFolders,
         IfFileExists = IfFileExists,
+        StreamOutput = StreamOutput,
         Categories = [.. Categories.Where(c => !c.IsBlank).Select(c => new FileCategory { Folder = c.Folder.Trim(), Extensions = c.Extensions })],
         Connections = Connections,
         MaxConcurrentDownloads = MaxConcurrentDownloads,

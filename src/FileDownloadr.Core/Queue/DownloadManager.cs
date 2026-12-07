@@ -632,6 +632,7 @@ public sealed class DownloadManager : IAsyncDisposable
                 Stage = entry.Status == DownloadStatus.Downloading ? entry.Stage : null,
                 JoinedFraction = entry.Status == DownloadStatus.Downloading ? entry.JoinedFraction : null,
                 RecordingStopped = entry.RecordingStopped,
+                Output = stream.Output,
             }
             : null,
     };

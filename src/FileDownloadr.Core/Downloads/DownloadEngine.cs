@@ -77,13 +77,18 @@ public sealed class DownloadEngine
         var downloader = new HlsDownloader(this, headers, request.MaxConnections);
         var plan = await downloader.PlanAsync(request.Url, request.ChooseStreamQuality, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        StreamRemuxer.EnsureCanSave(plan);
+        string extension = ".mp4";
+        if (request.StreamOutput == StreamOutput.Original)
+            extension = await downloader.OriginalExtensionAsync(plan, cancellationToken).ConfigureAwait(false);
+        else
+            StreamRemuxer.EnsureCanSave(plan);
 
-        string fileName = FileNameResolver.ForStream(request.Url, request.FileName, ".mp4");
+        string fileName = FileNameResolver.ForStream(request.Url, request.FileName, extension);
         var state = await NewStateAsync(request, headers, fileName, cancellationToken).ConfigureAwait(false);
-        state.ContentType = "video/mp4";
+        state.ContentType = StreamContentType(extension);
         state.Stream = new StreamDownload
         {
+            Output = request.StreamOutput,
             Playlist = plan.Playlist,
             AudioPlaylist = plan.AudioPlaylist,
             Height = plan.Variant?.Height,
@@ -94,6 +99,20 @@ public sealed class DownloadEngine
         await Store.SaveAsync(state, cancellationToken).ConfigureAwait(false);
         return state;
     }
+
+    /// <summary>The content type of a stream saved with this extension.</summary>
+    internal static string StreamContentType(string extension) => extension.ToLowerInvariant() switch
+    {
+        ".ts" => "video/mp2t",
+        ".m4a" => "audio/mp4",
+        ".webm" => "video/webm",
+        ".mkv" => "video/x-matroska",
+        ".aac" => "audio/aac",
+        ".mp3" => "audio/mpeg",
+        ".ac3" => "audio/ac3",
+        ".eac3" => "audio/eac3",
+        _ => "video/mp4",
+    };
 
     /// <summary>A new download's state: where it goes (asking about a name already taken) and its temporary file.</summary>
     private async Task<DownloadState> NewStateAsync(
@@ -171,6 +190,7 @@ public sealed class DownloadEngine
             if (File.Exists(temp))
                 File.Delete(temp);
             File.Delete(temp + ".samples"); // A stream's, if joining was cut short.
+            File.Delete(temp + StreamJoiner.AudioSuffix);
         }
 
         if (state.Stream is not null && Directory.Exists(StreamFolder(state.Id)))

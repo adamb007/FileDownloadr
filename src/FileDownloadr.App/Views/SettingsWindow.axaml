@@ -133,6 +133,29 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
+
+            <TabItem Header="Streams">
+                <StackPanel Margin="14,16,14,20" Spacing="10">
+                    <TextBlock Text="Save video streams" />
+                    <RadioButton x:Name="RemuxStreamsOption" GroupName="StreamOutput" IsChecked="{Binding RemuxStreams}">
+                        <StackPanel>
+                            <TextBlock Text="As one video file (recommended)" TextWrapping="Wrap" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                                       Text="MP4, or WebM for streams in VP9 or AV1 with Opus audio. Plays almost anywhere." />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="KeepStreamFormatOption" GroupName="StreamOutput" IsChecked="{Binding KeepStreamFormat}">
+                        <StackPanel>
+                            <TextBlock Text="In the stream's own format" TextWrapping="Wrap" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                                       Text="Its pieces joined as they were sent, such as a .ts file. Separate audio is saved as a second file beside it." />
+                        </StackPanel>
+                    </RadioButton>
+                    <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,8,0,0" />
+                    <TextBlock Classes="secondary" TextWrapping="Wrap"
+                               Text="Either way, the picture and sound are copied exactly as they are, never re-encoded, so nothing is lost." />
+                </StackPanel>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

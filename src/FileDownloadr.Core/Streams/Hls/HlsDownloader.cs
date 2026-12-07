@@ -113,6 +113,29 @@ public sealed class HlsDownloader
     };
 
     /// <summary>
+    /// The extension the stream will have when it is saved in its own format (see <see cref="StreamJoiner"/>), from
+    /// the chosen playlist's first segment: <c>.mp4</c> (<c>.m4a</c> without video) for fragmented MP4, otherwise
+    /// <c>.aac</c>, <c>.mp3</c>, <c>.ac3</c> or <c>.eac3</c> for packed audio by its link, and <c>.ts</c> for the rest.
+    /// Only a guess: the pieces themselves decide in the end.
+    /// </summary>
+    public async Task<string> OriginalExtensionAsync(HlsStreamPlan plan, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var media = await FetchMediaPlaylistAsync(plan.Playlist, cancellationToken).ConfigureAwait(false);
+        var first = media.Segments.FirstOrDefault(segment => !segment.IsGap);
+        if (first?.InitSection is not null)
+            return plan.Variant is { HasVideo: false } ? ".m4a" : ".mp4";
+        return Path.GetExtension(first?.Uri.AbsolutePath ?? "").ToLowerInvariant() switch
+        {
+            ".aac" => ".aac",
+            ".mp3" => ".mp3",
+            ".ac3" => ".ac3",
+            ".ec3" or ".eac3" => ".eac3",
+            _ => ".ts",
+        };
+    }
+
+    /// <summary>
     /// Downloads the plan's tracks into <paramref name="folder"/> (one subfolder each). Cancelling
     /// <paramref name="cancellationToken"/> pauses (saved segments are kept); cancelling
     /// <paramref name="stopRecording"/> ends a live recording with what has been saved so far.

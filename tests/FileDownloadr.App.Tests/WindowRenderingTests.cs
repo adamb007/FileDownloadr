@@ -261,7 +261,7 @@ public class WindowRenderingTests
         Assert.Contains("Recording", texts);
         Assert.Contains("Joining", texts);
         Assert.Contains("Recording live (720p). Stop recording to save it.", texts);
-        Assert.Contains("Joining the pieces into one MP4 file", texts);
+        Assert.Contains("Joining the pieces into one file", texts);
         Assert.Contains("Stream · 1080p · media.example.com", texts);
         Assert.Contains($"{Services.Format.Bytes(62 * 1024 * 1024)} of ~{Services.Format.Bytes(169 * 1024 * 1024)}", texts);
         Assert.Contains("Stop recording", texts); // On the toolbar, for the selected recording.
@@ -374,6 +374,19 @@ public class WindowRenderingTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal([false, false, true], new[] { "RenameOption", "ReplaceOption", "AskOption" }
             .Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
+
+        // How streams are saved: as one video file unless the user picks their own format.
+        window.FindControl<TabControl>("Pages")!.SelectedIndex = 2;
+        texts = Capture(window, "settings-streams");
+        Assert.Contains("As one video file (recommended)", texts);
+        Assert.Contains("In the stream's own format", texts);
+        string[] streamOptions = ["RemuxStreamsOption", "KeepStreamFormatOption"];
+        Assert.Equal([true, false], streamOptions.Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
+        Click(window, window.FindControl<RadioButton>("KeepStreamFormatOption")!);
+        Assert.Equal(StreamOutput.Original, settings.StreamOutput);
+        Assert.Equal([false, true], streamOptions.Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
+        window.FindControl<TabControl>("Pages")!.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
 
         // A category that can't be used: Save says why and leaves the window open.
         settings.AddCategoryCommand.Execute(null);

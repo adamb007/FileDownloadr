@@ -147,6 +147,50 @@ public class StreamTests
     }
 
     [Fact]
+    public async Task KeepingAStreamsOwnFormat_IsSavedInSettings_AndUsedForStreamsAddedAfter()
+    {
+        using var h = new AppHarness([]);
+        SampleStream.Serve(h.Engine.Streams, "/news/", 3);
+        h.Dialogs.OnSettings = settings =>
+        {
+            Assert.True(settings.RemuxStreams); // The usual choice.
+            settings.KeepStreamFormat = true;
+            settings.RemuxStreams = false; // Unticking a radio button on its own changes nothing.
+            Assert.Equal(StreamOutput.Original, settings.StreamOutput);
+            return settings.Validate();
+        };
+        var vm = await h.LoadViewModelAsync();
+        await vm.SettingsCommand.ExecuteAsync(null);
+        h.Dialogs.OnAddDownload = async add =>
+        {
+            add.Url = Link("/news/index.m3u8");
+            await add.AddCommand.ExecuteAsync(null);
+        };
+
+        await vm.AddCommand.ExecuteAsync(null);
+        await h.Ui.UntilAsync(() => vm.CompletedDownloads.Count == 1);
+
+        Assert.Contains("\"streamOutput\": \"original\"", await File.ReadAllTextAsync(h.SettingsPath, Ct));
+        var done = vm.CompletedDownloads[0];
+        Assert.Equal("news.ts", done.Name);
+        byte[] expected = [.. Enumerable.Range(0, 3).SelectMany(SampleStream.Segment)];
+        Assert.Equal(expected, await File.ReadAllBytesAsync(done.Item.FinalPath!, Ct));
+        await vm.ShutdownAsync();
+    }
+
+    [Theory]
+    [InlineData("\"original\"", StreamOutput.Original)]
+    [InlineData("\"remux\"", StreamOutput.Remux)]
+    [InlineData("7", StreamOutput.Remux)]
+    public void AHandEditedStreamChoice_IsReadOrIgnored(string value, StreamOutput expected)
+    {
+        using var dir = new TestDirectory();
+        string path = dir.Combine("settings.json");
+        File.WriteAllText(path, $"{{ \"streamOutput\": {value} }}");
+        Assert.Equal(expected, new SettingsStore(path).Load().StreamOutput);
+    }
+
+    [Fact]
     public void QualityLabels_SayThePictureAndBitRate_AndTheCodecWhenThereIsAChoice()
     {
         using var _ = new InvariantCulture();
@@ -200,8 +244,10 @@ public class StreamTests
         Assert.False(row.IsLive);
 
         row.Update(item with { TotalBytes = 50 * 1024 * 1024, BytesPerSecond = 0, Stream = item.Stream with { Stage = StreamStage.Joining, JoinedFraction = 0.4 } });
-        Assert.Equal(("Joining", "Joining the pieces into one MP4 file", "50.0 MB", "40.0%", ""),
+        Assert.Equal(("Joining", "Joining the pieces into one file", "50.0 MB", "40.0%", ""),
             (row.StatusText, row.Detail, row.SizeText, row.PercentText, row.SpeedText));
+        row.Update(row.Item with { Stream = row.Item.Stream! with { Output = StreamOutput.Original } });
+        Assert.Equal("Joining the pieces as they were sent", row.Detail);
 
         row.Update(item with { Status = DownloadStatus.Paused, TotalBytes = null, Stream = new Core.Queue.StreamDetails { Height = 720, FrameRate = 50, IsLive = true } });
         Assert.Equal(("Paused", "50.0 MB"), (row.StatusText, row.SizeText));

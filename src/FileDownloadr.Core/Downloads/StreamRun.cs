@@ -73,10 +73,7 @@ internal sealed class StreamRun
 
             ReportNow();
             await SaveAsync().ConfigureAwait(false); // A pause while joining needs nothing fetched again.
-            await StreamRemuxer.RemuxAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-
-            string path = FinishedFiles.MoveIntoPlace(_state);
+            string path = await FinishAsync(download, ct).ConfigureAwait(false);
             long size = new FileInfo(path).Length;
             lock (_gate)
             {
@@ -137,6 +134,44 @@ internal sealed class StreamRun
         lock (_gate)
             _stream.StopRecording |= stop.IsCancellationRequested;
         return result;
+    }
+
+    /// <summary>
+    /// Makes the finished file from the pieces (remuxed, or joined as they are) and moves it into place, with any
+    /// separate audio file beside it. Returns where the main file went.
+    /// </summary>
+    private async Task<string> FinishAsync(SavedStream download, CancellationToken ct)
+    {
+        if (_stream.Output != StreamOutput.Original)
+        {
+            await StreamRemuxer.RemuxAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return FinishedFiles.MoveIntoPlace(_state);
+        }
+
+        var files = await StreamJoiner.JoinAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        UseExtension(files[0].Extension);
+        string path = FinishedFiles.MoveIntoPlace(_state);
+        foreach (var audio in files.Skip(1))
+            FinishedFiles.MoveBeside(audio.Path, path, audio.Extension);
+        return path;
+    }
+
+    /// <summary>
+    /// Names the file for the format it turned out to have, when that isn't the one guessed when it was added. The
+    /// user's choice to replace a file of the name guessed then doesn't carry over to another file.
+    /// </summary>
+    private void UseExtension(string extension)
+    {
+        if (string.Equals(Path.GetExtension(_state.FileName), extension, StringComparison.OrdinalIgnoreCase))
+            return;
+        lock (_gate)
+        {
+            _state.FileName = Path.ChangeExtension(_state.FileName, extension);
+            _state.ContentType = DownloadEngine.StreamContentType(extension);
+            _state.ReplaceExisting = false;
+        }
     }
 
     /// <summary>Bytes of the pieces already in the work folder.</summary>

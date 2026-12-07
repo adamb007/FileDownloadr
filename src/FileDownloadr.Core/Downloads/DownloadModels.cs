@@ -32,6 +32,9 @@ public sealed record DownloadRequest
     /// </summary>
     public Func<IReadOnlyList<Streams.StreamQuality>, CancellationToken, Task<Streams.StreamQuality>>? ChooseStreamQuality { get; init; }
 
+    /// <summary>For a stream: remuxed into one file (the default), or saved in its own format, its pieces joined as they are.</summary>
+    public StreamOutput StreamOutput { get; init; }
+
     public int MaxConnections { get; init; } = DefaultConnections;
 
     /// <summary>Extra request headers such as Cookie, Referer or User-Agent.</summary>

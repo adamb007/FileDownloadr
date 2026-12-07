@@ -50,7 +50,8 @@ internal static class StreamCommand
                     (variant.Codecs.Count > 0 ? $" ({string.Join(", ", variant.Codecs)})" : ""));
             }
 
-            StreamRemuxer.EnsureCanSave(plan);
+            if (!options.KeepFormat)
+                StreamRemuxer.EnsureCanSave(plan);
             Console.WriteLine($"Audio:       {(plan.AudioPlaylist is null ? "in the video stream" : "separate track")}");
             Console.WriteLine($"Saving to:   {outputDirectory}");
             Console.WriteLine();
@@ -68,17 +69,34 @@ internal static class StreamCommand
 
             Console.WriteLine("Joining the segments...");
             string partial = Path.Combine(work, "output.part");
-            var container = await StreamRemuxer.RemuxAsync(download, partial, cancellationToken: pause.Token);
-            string extension = container switch { StreamContainer.WebM => ".webm", StreamContainer.Mkv => ".mkv", _ => ".mp4" };
-            string name = FileNameResolver.ForStream(url, options.FileName, extension);
+            string extension;
+            List<JoinedFile> audioFiles = [];
+            if (options.KeepFormat)
+            {
+                var files = await StreamJoiner.JoinAsync(download, partial, cancellationToken: pause.Token);
+                extension = files[0].Extension;
+                audioFiles.AddRange(files.Skip(1));
+            }
+            else
+            {
+                var container = await StreamRemuxer.RemuxAsync(download, partial, cancellationToken: pause.Token);
+                extension = container switch { StreamContainer.WebM => ".webm", StreamContainer.Mkv => ".mkv", _ => ".mp4" };
+            }
 
+            string name = FileNameResolver.ForStream(url, options.FileName, extension);
             Directory.CreateDirectory(outputDirectory);
             string path = FilePaths.GetAvailablePath(outputDirectory, name);
             File.Move(partial, path);
-            Directory.Delete(work, recursive: true);
-
             var elapsed = DateTime.UtcNow - started;
             Console.WriteLine($"Done: {path}");
+            foreach (var audio in audioFiles)
+            {
+                string audioPath = FilePaths.GetAvailablePath(outputDirectory, StreamJoiner.AudioFileName(path, audio.Extension));
+                File.Move(audio.Path, audioPath);
+                Console.WriteLine($"Audio: {audioPath}");
+            }
+
+            Directory.Delete(work, recursive: true);
             Console.WriteLine($"Downloaded {ConsoleProgress.FormatBytes(download.BytesDownloaded)} in {ConsoleProgress.FormatDuration(elapsed)}" +
                 $", {download.Tracks.Count} track(s), {ConsoleProgress.FormatDuration(download.Tracks[0].Duration)} long");
             return 0;

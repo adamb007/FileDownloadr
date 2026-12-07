@@ -23,6 +23,9 @@ public sealed class StreamDownload
     /// <summary>The stream is live: it is recorded until it ends or recording is stopped.</summary>
     public bool IsLive { get; set; }
 
+    /// <summary>How the pieces are saved once downloaded: remuxed into one file (the default), or joined as they are.</summary>
+    public StreamOutput Output { get; set; }
+
     /// <summary>The user stopped the recording: the next run saves what has been recorded instead of recording more.</summary>
     public bool StopRecording { get; set; }
 
@@ -36,6 +39,19 @@ public sealed class StreamDownload
     public int SegmentsKnown { get; set; }
 
     public StreamDownload Clone() => (StreamDownload)MemberwiseClone();
+}
+
+/// <summary>How a stream's pieces are saved once they are downloaded. Neither re-encodes anything (CLAUDE.md, rule 2).</summary>
+public enum StreamOutput
+{
+    /// <summary>Remuxed into one ordinary file: MP4, or WebM / MKV when the codecs need it. The default.</summary>
+    Remux,
+
+    /// <summary>
+    /// In the stream's own format: each track's pieces joined end to end, unchanged (<c>.ts</c>, fragmented
+    /// <c>.mp4</c>, <c>.webm</c>, <c>.aac</c>...). Separate audio is saved as a second file beside it.
+    /// </summary>
+    Original,
 }
 
 /// <summary>What a running stream download is doing.</summary>

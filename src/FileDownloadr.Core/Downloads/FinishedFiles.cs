@@ -1,4 +1,5 @@
 using FileDownloadr.Core.Files;
+using FileDownloadr.Core.Streams;
 
 namespace FileDownloadr.Core.Downloads;
 
@@ -30,12 +31,25 @@ internal static class FinishedFiles
             }
         }
 
+        return MoveToFreeName(state.TempFilePath, state.DestinationDirectory, state.FileName);
+    }
+
+    /// <summary>
+    /// Moves a stream's separate audio file beside its main file (see <see cref="StreamJoiner.AudioFileName"/>),
+    /// never over a file already there. Returns where it went.
+    /// </summary>
+    public static string MoveBeside(string tempPath, string mainPath, string extension) =>
+        MoveToFreeName(tempPath, Path.GetDirectoryName(mainPath)!, StreamJoiner.AudioFileName(mainPath, extension));
+
+    /// <summary>Moves a file into a folder under a name nothing else has: the one given, or "report (1).pdf" and so on.</summary>
+    private static string MoveToFreeName(string tempPath, string directory, string fileName)
+    {
         for (int attempt = 0; ; attempt++)
         {
-            string target = FilePaths.GetAvailablePath(state.DestinationDirectory, state.FileName);
+            string target = FilePaths.GetAvailablePath(directory, fileName);
             try
             {
-                File.Move(state.TempFilePath, target, overwrite: false);
+                File.Move(tempPath, target, overwrite: false);
                 return target;
             }
             catch (IOException) when (attempt < 5 && File.Exists(target))

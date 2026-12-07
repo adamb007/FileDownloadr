@@ -21,6 +21,9 @@ public sealed record AppSettings
     /// <summary>What to do when a new download's name is already taken in its folder.</summary>
     public FileExistsPreference IfFileExists { get; init; } = FileExistsPreference.Rename;
 
+    /// <summary>How streams are saved: remuxed into one MP4 (or WebM) file, or in their own format as they were sent.</summary>
+    public StreamOutput StreamOutput { get; init; } = StreamOutput.Remux;
+
     /// <summary>Connections for each new download.</summary>
     public int Connections { get; init; } = DownloadRequest.DefaultConnections;
 
@@ -56,6 +59,7 @@ public sealed record AppSettings
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, SettingsLimits.MaxConcurrentDownloads),
         SpeedLimit = Math.Max(0, SpeedLimit),
         IfFileExists = Enum.IsDefined(IfFileExists) ? IfFileExists : FileExistsPreference.Rename,
+        StreamOutput = Enum.IsDefined(StreamOutput) ? StreamOutput : StreamOutput.Remux,
         Categories = Categories is null
             ? FileCategories.Defaults
             : [.. Categories.Where(c => c is not null && FileCategories.CheckFolderName(c.Folder) is null

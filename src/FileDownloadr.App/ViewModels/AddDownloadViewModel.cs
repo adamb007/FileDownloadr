@@ -144,6 +144,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
                     ChooseSubfolder = _settings.SubfolderChooser(Folder.Trim()),
                     WhenFileExists = WhenFileExists(ui),
                     ChooseStreamQuality = (variants, ct) => OnUiAsync(ui, () => ChooseQualityAsync(variants, ct)),
+                    StreamOutput = _settings.StreamOutput,
                     MaxConnections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
                 },
                 StartNow,

@@ -91,4 +91,7 @@ public sealed record StreamDetails
 
     /// <summary>Recording was stopped: what has been recorded is being (or will be, once resumed) saved.</summary>
     public bool RecordingStopped { get; init; }
+
+    /// <summary>How it is saved: remuxed into one file, or joined as it was sent.</summary>
+    public StreamOutput Output { get; init; }
 }
