@@ -231,14 +231,25 @@ public sealed class StreamRemuxerTests : IDisposable
     }
 
     [Fact]
-    public async Task SegmentsWithoutAnInitSegment_CantBeSavedYet()
+    public async Task ASegmentWithNoAudioOrVideo_SaysSo()
     {
         var download = Download(new HlsSavedTrack(HlsTrackKind.Main,
             [new HlsSavedSegment(0, Save(Ts.Segment(Ts.Pat(), Ts.ClearPmt(), Ts.Media(Ts.VideoPid))), null, TimeSpan.FromSeconds(6), false)]));
 
         var error = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(download, Output));
 
-        Assert.Equal("The stream couldn't be saved: only fragmented MP4 streams can be saved so far.", error.Message);
+        Assert.Equal("The stream couldn't be saved: it has no audio or video.", error.Message);
+    }
+
+    [Fact]
+    public void StreamsThatNeedWebMOrMkv_AreRefusedBeforeDownloading()
+    {
+        var url = new Uri("https://cdn.example.com/video.m3u8");
+
+        StreamRemuxer.EnsureCanSave(new HlsStreamPlan { Playlist = url, Container = StreamContainer.Mp4 });
+        var error = Assert.Throws<StreamFormatException>(() => StreamRemuxer.EnsureCanSave(new HlsStreamPlan { Playlist = url, Container = StreamContainer.WebM }));
+
+        Assert.Equal("The stream couldn't be saved: its codecs need WebM, which can't be written yet.", error.Message);
     }
 
     [Fact]

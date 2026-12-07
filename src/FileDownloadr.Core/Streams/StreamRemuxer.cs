@@ -1,5 +1,7 @@
 using FileDownloadr.Core.Streams.Hls;
 using FileDownloadr.Core.Streams.Mp4;
+using FileDownloadr.Core.Streams.Protection;
+using FileDownloadr.Core.Streams.Ts;
 
 namespace FileDownloadr.Core.Streams;
 
@@ -14,8 +16,9 @@ public static class StreamRemuxer
         ["avc1", "avc3", "hvc1", "hev1", "dvh1", "dvhe", "dva1", "dvav", "av01", "mp4a", "ac-3", "ec-3", ".mp3"];
 
     /// <summary>
-    /// Writes the stream to <paramref name="outputPath"/> and returns the kind of file written. Fragmented MP4 (CMAF)
-    /// with MP4 codecs is supported so far; anything else throws <see cref="StreamFormatException"/>.
+    /// Writes the stream to <paramref name="outputPath"/> and returns the kind of file written. Fragmented MP4 (CMAF),
+    /// MPEG-TS and packed audio segments with MP4 codecs are supported so far; anything else throws
+    /// <see cref="StreamFormatException"/>. MPEG-TS needs a temporary file beside the output, about the size of the media.
     /// </summary>
     public static Task<StreamContainer> RemuxAsync(
         HlsDownloadResult download,
@@ -24,30 +27,68 @@ public static class StreamRemuxer
         CancellationToken cancellationToken = default) =>
         RemuxAsync(download, outputPath, progress, alwaysLarge: false, cancellationToken);
 
+    /// <summary>
+    /// Throws <see cref="StreamFormatException"/> straight away, before anything is downloaded, when the playlist's
+    /// codecs already show that the stream can't be saved yet (it needs WebM or MKV).
+    /// </summary>
+    public static void EnsureCanSave(HlsStreamPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (plan.Container != StreamContainer.Mp4)
+        {
+            string codecs = plan.Variant is { Codecs.Count: > 0 } variant ? $" ({string.Join(", ", variant.Codecs)})" : "";
+            throw new StreamFormatException($"its codecs{codecs} need {(plan.Container == StreamContainer.WebM ? "WebM" : "MKV")}, which can't be written yet");
+        }
+    }
+
     /// <param name="alwaysLarge">Write 64-bit offsets even for a small file (for tests).</param>
     internal static async Task<StreamContainer> RemuxAsync(
         HlsDownloadResult download, string outputPath, IProgress<double>? progress, bool alwaysLarge, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(download);
+        string samplesPath = outputPath + ".samples";
         try
         {
-            var (movieTimescale, tracks, sources) = await ReadFragmentedAsync(download, cancellationToken).ConfigureAwait(false);
+            // Reading the segments is the first half of the work, writing the file the second.
+            var reading = progress is null ? null : new Scaled(progress, 0, 0.5);
+            var (movieTimescale, tracks, sources) = await ReadAsync(download, samplesPath, reading, cancellationToken).ConfigureAwait(false);
 
             var unsupported = tracks.SelectMany(t => t.SampleEntries).Select(Mp4Writer.EntryType)
                 .Where(codec => !Mp4Codecs.Contains(codec)).Distinct().ToList();
             if (unsupported.Count > 0)
                 throw new StreamFormatException($"its codecs ({string.Join(", ", unsupported)}) need WebM or MKV, which can't be written yet");
 
-            await Mp4Writer.WriteAsync(outputPath, movieTimescale, tracks, sources, progress, cancellationToken, alwaysLarge).ConfigureAwait(false);
+            var writing = progress is null ? null : new Scaled(progress, 0.5, 0.5);
+            await Mp4Writer.WriteAsync(outputPath, movieTimescale, tracks, sources, writing, cancellationToken, alwaysLarge).ConfigureAwait(false);
             return StreamContainer.Mp4;
         }
         catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
         {
             throw new StreamFormatException("a segment is damaged");
         }
+        finally
+        {
+            try
+            {
+                File.Delete(samplesPath);
+            }
+            catch (IOException)
+            {
+                // Left in the work folder, which is deleted with it.
+            }
+        }
     }
 
-    /// <summary>One output track as it is built: the source tracks feeding it and where the first sample starts.</summary>
+    private sealed class Scaled(IProgress<double> inner, double start, double share) : IProgress<double>
+    {
+        public void Report(double value) => inner.Report(start + share * Math.Clamp(value, 0, 1));
+    }
+
+    /// <summary>A track read and ready to write: where it starts on the stream's timeline (seconds) and the edit list
+    /// it came with (media times in <paramref name="SourceTimescale"/>, durations in <paramref name="SourceMovieTimescale"/>).</summary>
+    private sealed record ReadTrack(Mp4OutputTrack Output, double Start, IReadOnlyList<Mp4Edit> SourceEdits, uint SourceMovieTimescale, uint SourceTimescale);
+
+    /// <summary>One output track as it is built from fragmented MP4: the source tracks feeding it and where the first sample starts.</summary>
     private sealed class TrackBuilder(Mp4OutputTrack output, Mp4SourceTrack first)
     {
         private readonly Dictionary<Mp4SourceTrack, int[]> _entryMaps = new(ReferenceEqualityComparer.Instance);
@@ -59,6 +100,8 @@ public static class StreamRemuxer
 
         /// <summary>When the first sample plays on the stream's own timeline, in seconds.</summary>
         public double? Start { get; set; }
+
+        public ReadTrack Finish() => new(Output, Start ?? 0, First.Edits, First.MovieTimescale, First.Timescale);
 
         /// <summary>Output sample entry numbers for a source track's entries, adding any that are new.</summary>
         public int[] EntriesFor(Mp4SourceTrack source)
@@ -94,105 +137,169 @@ public static class StreamRemuxer
         }
     }
 
-    private static async Task<(uint MovieTimescale, List<Mp4OutputTrack> Tracks, List<string> Sources)> ReadFragmentedAsync(
-        HlsDownloadResult download, CancellationToken ct)
+    private static async Task<(uint MovieTimescale, List<Mp4OutputTrack> Tracks, List<string> Sources)> ReadAsync(
+        HlsDownloadResult download, string samplesPath, IProgress<double>? progress, CancellationToken ct)
     {
         var inits = new Dictionary<string, (uint MovieTimescale, List<Mp4SourceTrack> Tracks)>(StringComparer.Ordinal);
         var builders = new Dictionary<(HlsTrackKind, string Handler, int Ordinal), TrackBuilder>();
-        var order = new List<TrackBuilder>();
+        var read = new List<ReadTrack>();
         var sources = new List<string>();
         uint movieTimescale = 0;
+        FileStream? samples = null;
+        int samplesSource = -1;
+        int total = download.Tracks.Sum(t => t.Segments.Count), done = 0;
 
-        foreach (var saved in download.Tracks)
+        try
         {
-            foreach (var segment in saved.Segments)
+            foreach (var saved in download.Tracks)
             {
-                if (segment.InitPath is null)
-                    throw new StreamFormatException("only fragmented MP4 streams can be saved so far");
-
-                if (!inits.TryGetValue(segment.InitPath, out var init))
+                var order = new List<TrackBuilder>();
+                TsReader? ts = null;
+                bool? fragmented = null;
+                foreach (var segment in saved.Segments)
                 {
-                    byte[] initData = await File.ReadAllBytesAsync(segment.InitPath, ct).ConfigureAwait(false);
-                    ContentProtection.EnsureAllowed(ContentProtection.CheckSegment(initData));
-                    init = FragmentedMp4.ReadInit(initData);
-                    inits[segment.InitPath] = init;
-                }
+                    bool isFragmented = segment.InitPath is not null;
+                    if (fragmented is { } f && f != isFragmented)
+                        throw new StreamFormatException("a track mixes fragmented MP4 and MPEG-TS segments");
+                    fragmented = isFragmented;
 
-                if (movieTimescale == 0)
-                    movieTimescale = init.MovieTimescale;
-
-                // Tracks are matched across init segments (after an advert, say) by kind and position: the first
-                // video track of one is the first video track of the next.
-                var mapped = new Dictionary<uint, TrackBuilder>();
-                foreach (var group in init.Tracks.Where(t => t.Handler is "vide" or "soun").GroupBy(t => t.Handler))
-                {
-                    int ordinal = 0;
-                    foreach (var source in group)
+                    if (isFragmented)
                     {
-                        var key = (saved.Kind, source.Handler, ordinal++);
-                        if (!builders.TryGetValue(key, out var builder))
+                        movieTimescale = await ReadFragmentAsync(saved.Kind, segment, inits, builders, order, sources, movieTimescale, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        byte[] data = await File.ReadAllBytesAsync(segment.Path, ct).ConfigureAwait(false);
+                        ContentProtection.EnsureAllowed(ContentProtection.CheckSegment(data));
+                        if (samples is null)
                         {
-                            builder = new TrackBuilder(NewTrack(source), source);
-                            builders[key] = builder;
-                            order.Add(builder);
+                            samples = new FileStream(samplesPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
+                            samplesSource = sources.Count;
+                            sources.Add(samplesPath);
                         }
 
-                        mapped[source.TrackId] = builder;
+                        ts ??= new TsReader();
+                        using var buffer = new MemoryStream();
+                        if (TsProtection.LooksLikeTs(data))
+                            ts.AddTs(data, segment.Discontinuity, samples.Position, buffer);
+                        else if (PackedAudio.LooksLikePackedAudio(data))
+                            ts.AddPackedAudio(data, segment.Discontinuity, samples.Position, buffer);
+                        else
+                            throw new StreamFormatException("a segment is in a format that can't be saved yet");
+                        await samples.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), ct).ConfigureAwait(false);
                     }
+
+                    progress?.Report(total == 0 ? 1 : (double)++done / total);
                 }
 
-                byte[] data = await File.ReadAllBytesAsync(segment.Path, ct).ConfigureAwait(false);
-                ContentProtection.EnsureAllowed(ContentProtection.CheckSegment(data));
-                int sourceIndex = sources.Count;
-                sources.Add(segment.Path);
-
-                var byId = init.Tracks.ToDictionary(t => t.TrackId);
-                foreach (var run in FragmentedMp4.ReadFragments(data, sourceIndex, byId))
+                read.AddRange(order.Where(b => b.Output.Samples.Count > 0).Select(b => b.Finish()));
+                if (ts is not null)
                 {
-                    if (!mapped.TryGetValue(run.TrackId, out var builder))
-                        continue; // Subtitles and other tracks are saved separately.
-                    var source = byId[run.TrackId];
-                    int[] entries = builder.EntriesFor(source);
-                    if (builder.Start is null && run.BaseDecodeTime is { } decodeTime)
-                        builder.Start = (double)decodeTime / source.Timescale;
-
-                    foreach (var sample in run.Samples)
-                    {
-                        int index = sample.DescriptionIndex;
-                        if (index < 1 || index > entries.Length)
-                            throw new StreamFormatException("a sample refers to a codec description that isn't there");
-                        builder.Output.Samples.Add(sample with
-                        {
-                            Duration = builder.Rescale(sample.Duration, source.Timescale),
-                            CompositionOffset = (int)Mp4Writer.Rescale(sample.CompositionOffset, source.Timescale, builder.Output.Timescale),
-                            DescriptionIndex = entries[index - 1],
-                        });
-                    }
+                    read.AddRange(ts.Finish(samplesSource).Select(t => new ReadTrack(t.Output, t.Start,
+                        t.MediaStart > 0 ? [new Mp4Edit(0, t.MediaStart)] : [], t.Output.Timescale, t.Output.Timescale)));
                 }
             }
+        }
+        finally
+        {
+            if (samples is not null)
+                await samples.DisposeAsync().ConfigureAwait(false);
         }
 
         if (movieTimescale == 0)
             movieTimescale = 1000;
-        var tracks = order.Where(b => b.Output.Samples.Count > 0).ToList();
-        if (tracks.Count == 0)
+        if (read.Count == 0)
             throw new StreamFormatException("it has no audio or video");
 
         // Tracks that start later than the earliest one wait (an empty edit) so they stay in sync.
-        double earliest = tracks.Select(b => b.Start ?? 0).Min();
+        double earliest = read.Select(t => t.Start).Min();
         bool firstAudio = true;
-        foreach (var builder in tracks)
+        foreach (var track in read)
         {
-            builder.Output.Edits = Edits(builder, (builder.Start ?? 0) - earliest, movieTimescale);
-            if (builder.Output.Handler == "soun")
+            track.Output.Edits = Edits(track, track.Start - earliest, movieTimescale);
+            if (track.Output.Handler == "soun")
             {
-                builder.Output.AlternateGroup = 1;
-                builder.Output.Enabled = firstAudio;
+                track.Output.AlternateGroup = 1;
+                track.Output.Enabled = firstAudio;
                 firstAudio = false;
             }
         }
 
-        return (movieTimescale, [.. tracks.Select(b => b.Output)], sources);
+        return (movieTimescale, [.. read.Select(t => t.Output)], sources);
+    }
+
+    /// <summary>Reads a fragmented MP4 segment (and its init segment, the first time) into the track builders.</summary>
+    private static async Task<uint> ReadFragmentAsync(
+        HlsTrackKind kind,
+        HlsSavedSegment segment,
+        Dictionary<string, (uint MovieTimescale, List<Mp4SourceTrack> Tracks)> inits,
+        Dictionary<(HlsTrackKind, string Handler, int Ordinal), TrackBuilder> builders,
+        List<TrackBuilder> order,
+        List<string> sources,
+        uint movieTimescale,
+        CancellationToken ct)
+    {
+        if (!inits.TryGetValue(segment.InitPath!, out var init))
+        {
+            byte[] initData = await File.ReadAllBytesAsync(segment.InitPath!, ct).ConfigureAwait(false);
+            ContentProtection.EnsureAllowed(ContentProtection.CheckSegment(initData));
+            init = FragmentedMp4.ReadInit(initData);
+            inits[segment.InitPath!] = init;
+        }
+
+        if (movieTimescale == 0)
+            movieTimescale = init.MovieTimescale;
+
+        // Tracks are matched across init segments (after an advert, say) by kind and position: the first
+        // video track of one is the first video track of the next.
+        var mapped = new Dictionary<uint, TrackBuilder>();
+        foreach (var group in init.Tracks.Where(t => t.Handler is "vide" or "soun").GroupBy(t => t.Handler))
+        {
+            int ordinal = 0;
+            foreach (var source in group)
+            {
+                var key = (kind, source.Handler, ordinal++);
+                if (!builders.TryGetValue(key, out var builder))
+                {
+                    builder = new TrackBuilder(NewTrack(source), source);
+                    builders[key] = builder;
+                    order.Add(builder);
+                }
+
+                mapped[source.TrackId] = builder;
+            }
+        }
+
+        byte[] data = await File.ReadAllBytesAsync(segment.Path, ct).ConfigureAwait(false);
+        ContentProtection.EnsureAllowed(ContentProtection.CheckSegment(data));
+        int sourceIndex = sources.Count;
+        sources.Add(segment.Path);
+
+        var byId = init.Tracks.ToDictionary(t => t.TrackId);
+        foreach (var run in FragmentedMp4.ReadFragments(data, sourceIndex, byId))
+        {
+            if (!mapped.TryGetValue(run.TrackId, out var builder))
+                continue; // Subtitles and other tracks are saved separately.
+            var source = byId[run.TrackId];
+            int[] entries = builder.EntriesFor(source);
+            if (builder.Start is null && run.BaseDecodeTime is { } decodeTime)
+                builder.Start = (double)decodeTime / source.Timescale;
+
+            foreach (var sample in run.Samples)
+            {
+                int index = sample.DescriptionIndex;
+                if (index < 1 || index > entries.Length)
+                    throw new StreamFormatException("a sample refers to a codec description that isn't there");
+                builder.Output.Samples.Add(sample with
+                {
+                    Duration = builder.Rescale(sample.Duration, source.Timescale),
+                    CompositionOffset = (int)Mp4Writer.Rescale(sample.CompositionOffset, source.Timescale, builder.Output.Timescale),
+                    DescriptionIndex = entries[index - 1],
+                });
+            }
+        }
+
+        return movieTimescale;
     }
 
     private static Mp4OutputTrack NewTrack(Mp4SourceTrack source) => new()
@@ -207,19 +314,19 @@ public static class StreamRemuxer
     };
 
     /// <summary>
-    /// The init segment's edit list (such as skipping audio priming), in the output's movie timescale, with an edit of
-    /// zero length (meaning "the rest", as fragmented files write it) given its real length.
+    /// The source's edit list (such as skipping audio priming, or the first picture's composition offset), in the
+    /// output's movie timescale, with an edit of zero length (meaning "the rest", as fragmented files write it) given
+    /// its real length; after an empty edit if the track starts later than the others.
     /// </summary>
-    private static List<Mp4Edit> Edits(TrackBuilder builder, double delaySeconds, uint movieTimescale)
+    private static List<Mp4Edit> Edits(ReadTrack track, double delaySeconds, uint movieTimescale)
     {
-        var output = builder.Output;
-        var source = builder.First;
+        var output = track.Output;
         var edits = new List<Mp4Edit>();
         long delay = (long)Math.Round(delaySeconds * movieTimescale);
         if (delay > 0)
             edits.Add(new Mp4Edit(delay, -1));
 
-        var sourceEdits = source.Edits.Where(e => e.MediaTime != -1 || e.Duration > 0).ToList();
+        var sourceEdits = track.SourceEdits.Where(e => e.MediaTime != -1 || e.Duration > 0).ToList();
         if (sourceEdits.Count == 0)
         {
             if (delay > 0)
@@ -231,14 +338,14 @@ public static class StreamRemuxer
         {
             if (edit.MediaTime == -1)
             {
-                edits.Add(new Mp4Edit(Mp4Writer.Rescale(edit.Duration, source.MovieTimescale, movieTimescale), -1));
+                edits.Add(new Mp4Edit(Mp4Writer.Rescale(edit.Duration, track.SourceMovieTimescale, movieTimescale), -1));
                 continue;
             }
 
-            long mediaTime = Mp4Writer.Rescale(edit.MediaTime, source.Timescale, output.Timescale);
+            long mediaTime = Mp4Writer.Rescale(edit.MediaTime, track.SourceTimescale, output.Timescale);
             long duration = edit.Duration == 0
                 ? Mp4Writer.Rescale(Math.Max(0, output.MediaDuration - mediaTime), output.Timescale, movieTimescale)
-                : Mp4Writer.Rescale(edit.Duration, source.MovieTimescale, movieTimescale);
+                : Mp4Writer.Rescale(edit.Duration, track.SourceMovieTimescale, movieTimescale);
             edits.Add(new Mp4Edit(duration, mediaTime));
         }
 

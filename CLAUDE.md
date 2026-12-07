@@ -54,7 +54,8 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
                           Hls/: playlist parsing (HlsPlaylist.Parse runs the check first), HlsVariantSelector,
                           HlsDecryption (AES-128), HlsDownloader (PlanAsync picks the quality; DownloadAsync saves
                           checked segments into a folder per track, ready for remuxing)
-                          StreamRemuxer: segments to one file; Mp4/ reads fragmented MP4 and writes ordinary MP4
+                          StreamRemuxer: segments to one file; Mp4/ reads fragmented MP4 and writes ordinary MP4;
+                          Ts/ reads MPEG-TS and packed audio (TsDemuxer, H264, AudioFrames, TsReader)
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
                           downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
@@ -99,8 +100,12 @@ Key engine behaviour:
 - Remuxing (`StreamRemuxer`): reads every init and media segment again (checking each for protection), collects each
   track's samples (where they are, durations, composition offsets, sync flags) and `Mp4Writer` writes an ordinary MP4
   with the header first and chunks interleaved by time, copying the sample bytes unchanged. Tracks are matched across
-  init segments by kind and position; a changed codec description becomes another sample entry. Other formats should
-  turn their input into `Mp4OutputTrack`s (samples pointing into files) and reuse the writer. Tests read the output
+  init segments by kind and position; a changed codec description becomes another sample entry. MPEG-TS and packed
+  audio (`TsReader`) are rewritten into a temporary `.samples` file beside the output (H.264 start codes become lengths,
+  parameter sets go into the sample entry, ADTS headers are dropped; nothing else changes) and timed on one 90 kHz
+  timeline per track (33-bit wrap, a discontinuity carries on from the previous segment's end, audio follows its
+  timestamps only across a real gap). Other formats should turn their input into `Mp4OutputTrack`s (samples pointing
+  into files) and reuse the writer. `StreamRemuxer.EnsureCanSave(plan)` refuses before downloading what can't be saved. Tests read the output
   back with `Mp4Inspector`, which works every sample out from the tables independently of the app's reader.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.

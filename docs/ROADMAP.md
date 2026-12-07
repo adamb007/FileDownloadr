@@ -19,11 +19,14 @@ playlists, DASH manifests, and MP4/CMAF, MPEG-TS, WebM and packed-audio segments
 picture) with its audio track in the user's language and its subtitles. `HlsDownloader` downloads the chosen
 quality's segments (and its separate audio) several at once into a folder, decrypting AES-128 and checking every
 segment before it is saved; running it again fetches only what is missing, and live streams are recorded until they
-end or recording is stopped. `StreamRemuxer` joins fragmented MP4 / CMAF segments into one ordinary `.mp4` (separate
-audio and video merged, every frame copied as it is, checked for protection again). The command-line tool downloads a
-`.m3u8` link this way (`--max-height` to pick a smaller quality); Apple's 10-minute fMP4 test stream came out playable
-and seekable in Windows. 536 tests pass (`dotnet test`: 422 engine, 114 app) and the build has no warnings.
-**Next step:** MPEG-TS segments to `.mp4` (most HLS streams still use TS).
+end or recording is stopped. `StreamRemuxer` joins fragmented MP4 / CMAF, MPEG-TS and packed-audio segments into one ordinary `.mp4`
+(separate audio and video merged, every frame copied as it is, checked for protection again); streams that would need
+WebM or MKV are refused before downloading. The command-line tool downloads a `.m3u8` link this way (`--max-height` to
+pick a smaller quality); Apple's fMP4 test stream and Mux's MPEG-TS test stream (Big Buck Bunny, H.264 + AAC, 184p
+and 720p) came out playable and seekable in Windows. 555 tests pass (`dotnet test`: 441 engine, 114 app) and the
+build has no warnings. **Next step:** streams in the queue and the app (a `.m3u8` link added in the app is still saved
+as a plain file).
+
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -88,8 +91,16 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   tracks interleaved by time; one init with both tracks, fragments whose data follows the one before, values left to
   the fragment header or the init segment; a new init after a discontinuity (a second codec description, another
   timescale); edit lists kept and a later-starting track delayed; negative composition offsets; 64-bit offsets;
-  subtitle tracks left out; protected init and media segments refused again; TS, WebM codecs and damaged segments
+  subtitle tracks left out; protected init and media segments refused again; WebM codecs and damaged segments
   refused with a reason
+- Remuxing MPEG-TS (segments built packet by packet in the tests, H.264 parameter sets written bit by bit): H.264 and
+  AAC with every picture and frame copied exactly (start codes to lengths, parameter sets moved to the sample entry,
+  ADTS headers left out), composition offsets and the first picture shown starting the track, audio frames spanning
+  PES packets, the 33-bit clock wrapping, a discontinuity carrying on with the new picture size as a second sample
+  entry, pictures split over PES packets, pictures before the first parameter sets left out, recovery points and
+  non-square pixels, packed audio kept in sync by its ID3 timestamp, small timestamp jitter ignored but gaps kept;
+  MP3, AC-3 and E-AC-3 (by stream type or descriptor, frames of fewer than six blocks joined); HEVC, MPEG-2 and
+  unknown audio/video refused rather than left out; metadata streams left out; SAMPLE-AES streams refused again
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -150,7 +161,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Parallel chunk download reusing the engine (its connections, retry rules and speed limits)
 - [ ] Built-in pure C# remuxing, never re-encoding:
   - [x] fMP4/CMAF segments → `.mp4` (merge separate audio/video tracks)
-  - [ ] MPEG-TS segments → `.mp4`
+  - [x] MPEG-TS segments → `.mp4` (H.264; AAC, MP3, AC-3, E-AC-3 up to 5.1), and packed audio (HEVC in TS not yet)
   - [ ] WebM segments (VP8/VP9/AV1 + Opus/Vorbis) → `.webm`
   - [ ] `.mkv` fallback for codec mixes that fit neither
 - [ ] Subtitles saved alongside as `.vtt` / `.srt`

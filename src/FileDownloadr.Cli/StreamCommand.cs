@@ -52,6 +52,7 @@ internal static class StreamCommand
                     (variant.Codecs.Count > 0 ? $" ({string.Join(", ", variant.Codecs)})" : ""));
             }
 
+            StreamRemuxer.EnsureCanSave(plan);
             Console.WriteLine($"Audio:       {(plan.AudioPlaylist is null ? "in the video stream" : "separate track")}");
             Console.WriteLine($"Saving to:   {outputDirectory}");
             Console.WriteLine();
