@@ -59,12 +59,14 @@ public sealed class HlsDownloader
     /// Reads the link and decides what to download: for a master playlist, the best quality (or the audio language
     /// asked for); a media playlist is downloaded as it is.
     /// </summary>
-    public async Task<HlsStreamPlan> PlanAsync(Uri url, string? language = null, CancellationToken cancellationToken = default)
+    /// <param name="maxHeight">The tallest picture wanted, such as 720 (see <see cref="HlsVariantSelector.Choose"/>).</param>
+    public async Task<HlsStreamPlan> PlanAsync(
+        Uri url, string? language = null, int? maxHeight = null, CancellationToken cancellationToken = default)
     {
         switch (await FetchPlaylistAsync(url, cancellationToken).ConfigureAwait(false))
         {
             case HlsMasterPlaylist master:
-                var selection = HlsVariantSelector.Choose(master, language);
+                var selection = HlsVariantSelector.Choose(master, language, maxHeight);
                 return new HlsStreamPlan
                 {
                     Playlist = selection.Variant.Uri,

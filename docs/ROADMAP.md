@@ -19,9 +19,11 @@ playlists, DASH manifests, and MP4/CMAF, MPEG-TS, WebM and packed-audio segments
 picture) with its audio track in the user's language and its subtitles. `HlsDownloader` downloads the chosen
 quality's segments (and its separate audio) several at once into a folder, decrypting AES-128 and checking every
 segment before it is saved; running it again fetches only what is missing, and live streams are recorded until they
-end or recording is stopped. 518 tests pass (`dotnet test`: 404 engine, 114 app) and the build has no warnings.
-**Next step:** remuxing the saved segments into one file, starting with fragmented MP4 / CMAF to `.mp4` (merging
-separate audio and video).
+end or recording is stopped. `StreamRemuxer` joins fragmented MP4 / CMAF segments into one ordinary `.mp4` (separate
+audio and video merged, every frame copied as it is, checked for protection again). The command-line tool downloads a
+`.m3u8` link this way (`--max-height` to pick a smaller quality); Apple's 10-minute fMP4 test stream came out playable
+and seekable in Windows. 536 tests pass (`dotnet test`: 422 engine, 114 app) and the build has no warnings.
+**Next step:** MPEG-TS segments to `.mp4` (most HLS streams still use TS).
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -81,6 +83,13 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   range (also when the server ignores ranges), protected init segments, segments and qualities refused with nothing
   saved, retries, a missing segment failing the download, running again fetching only what is missing, gaps, live
   streams (recorded until they end, segments missed, stopping a recording, a playlist that stops changing), pausing
+- Remuxing fragmented MP4 (built CMAF segments, read back by an independent reader in the tests): separate audio and
+  video merged with every sample's bytes, duration, composition offset and sync flag kept, the header first and the
+  tracks interleaved by time; one init with both tracks, fragments whose data follows the one before, values left to
+  the fragment header or the init segment; a new init after a discontinuity (a second codec description, another
+  timescale); edit lists kept and a later-starting track delayed; negative composition offsets; 64-bit offsets;
+  subtitle tracks left out; protected init and media segments refused again; TS, WebM codecs and damaged segments
+  refused with a reason
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -140,7 +149,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [ ] DASH: MPD parsing, representation selection
 - [x] Parallel chunk download reusing the engine (its connections, retry rules and speed limits)
 - [ ] Built-in pure C# remuxing, never re-encoding:
-  - [ ] fMP4/CMAF segments → `.mp4` (merge separate audio/video tracks)
+  - [x] fMP4/CMAF segments → `.mp4` (merge separate audio/video tracks)
   - [ ] MPEG-TS segments → `.mp4`
   - [ ] WebM segments (VP8/VP9/AV1 + Opus/Vorbis) → `.webm`
   - [ ] `.mkv` fallback for codec mixes that fit neither

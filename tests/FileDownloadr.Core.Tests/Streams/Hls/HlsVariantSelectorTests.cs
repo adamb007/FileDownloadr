@@ -56,6 +56,28 @@ public class HlsVariantSelectorTests
         Assert.Equal(StreamContainer.WebM, HlsVariantSelector.Choose(master).Container);
     }
 
+    [Theory]
+    [InlineData(null, "1080p")]
+    [InlineData(1080, "1080p")]
+    [InlineData(720, "720p")]
+    [InlineData(719, "360p")]
+    [InlineData(100, "360p")] // Nothing that small: the smallest picture, not the audio-only stream.
+    public void AMaximumHeight_PicksTheBestQualityThatFits(int? maxHeight, string expected)
+    {
+        var master = Master("""
+            #EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS="mp4a.40.2"
+            audio.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+            360p.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080
+            1080p.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720
+            720p.m3u8
+            """);
+
+        Assert.Equal(expected, Names([HlsVariantSelector.Choose(master, maxHeight: maxHeight).Variant]));
+    }
+
     [Fact]
     public void AnAudioOnlyStream_PicksTheHighestBandwidth()
     {

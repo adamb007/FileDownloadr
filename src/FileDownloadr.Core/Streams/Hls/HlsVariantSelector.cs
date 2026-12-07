@@ -30,10 +30,23 @@ public static class HlsVariantSelector
 
     /// <summary>The best quality and its tracks. Throws <see cref="HlsPlaylistException"/> when there are no qualities.</summary>
     /// <param name="language">The audio language to prefer (such as "en"); by default, the user's.</param>
-    public static HlsSelection Choose(HlsMasterPlaylist master, string? language = null) =>
-        Rank(master) is [var best, ..]
+    /// <param name="maxHeight">The tallest picture wanted (such as 720); the smallest on offer if none is that small.</param>
+    public static HlsSelection Choose(HlsMasterPlaylist master, string? language = null, int? maxHeight = null) =>
+        Limit(Rank(master), maxHeight) is [var best, ..]
             ? Select(master, best, language)
             : throw new HlsPlaylistException("The stream's playlist has no qualities to download.");
+
+    /// <summary>The ranked qualities no taller than <paramref name="maxHeight"/>, or else the smallest one.</summary>
+    private static IReadOnlyList<HlsVariant> Limit(IReadOnlyList<HlsVariant> ranked, int? maxHeight)
+    {
+        if (maxHeight is not { } limit)
+            return ranked;
+        var fitting = ranked.Where(v => v.HasVideo && (v.Height is null || v.Height <= limit)).ToList();
+        if (fitting.Count > 0)
+            return fitting;
+        var smallest = ranked.Where(v => v.HasVideo).OrderBy(v => v.Pixels).Take(1).ToList();
+        return smallest.Count > 0 ? smallest : ranked; // Audio only: the height doesn't matter.
+    }
 
     /// <summary>A particular quality and its tracks.</summary>
     public static HlsSelection Select(HlsMasterPlaylist master, HlsVariant variant, string? language = null)

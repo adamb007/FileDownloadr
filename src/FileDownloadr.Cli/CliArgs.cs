@@ -20,6 +20,9 @@ internal sealed class CliArgs
 
     public bool Cancel { get; private set; }
 
+    /// <summary>For streams: the tallest picture wanted, such as 720.</summary>
+    public int? MaxHeight { get; private set; }
+
     /// <summary>Returns false with a null error when help was requested.</summary>
     public static bool TryParse(string[] args, out CliArgs result, out string? error)
     {
@@ -55,6 +58,11 @@ internal sealed class CliArgs
                     if (!int.TryParse(Next(), out int connections) || connections is < 1 or > DownloadRequest.MaxAllowedConnections)
                         return Fail(out error, $"--connections must be between 1 and {DownloadRequest.MaxAllowedConnections}.");
                     result.Connections = connections;
+                    break;
+                case "--max-height":
+                    if (!int.TryParse(Next(), out int height) || height < 1)
+                        return Fail(out error, "--max-height needs a picture height such as 720.");
+                    result.MaxHeight = height;
                     break;
                 case "-l" or "--limit":
                     if (!TryParseSpeed(Next(), out long limit))
