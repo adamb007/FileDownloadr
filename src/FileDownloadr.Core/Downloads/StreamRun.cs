@@ -122,7 +122,7 @@ internal sealed class StreamRun
         }
     }
 
-    private async Task<HlsDownloadResult> DownloadAsync(string work, CancellationToken stopRecording, CancellationToken ct)
+    private async Task<SavedStream> DownloadAsync(string work, CancellationToken stopRecording, CancellationToken ct)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(stopRecording);
         if (_stream.StopRecording)
@@ -183,7 +183,7 @@ internal sealed class StreamRun
         await reporter.ConfigureAwait(false);
     }
 
-    private void OnFetched(HlsProgress progress)
+    private void OnFetched(StreamFetchProgress progress)
     {
         bool startedRecording = false;
         lock (_gate)
@@ -280,9 +280,9 @@ internal sealed class StreamRun
         }
     }
 
-    private sealed class Fetching(StreamRun run) : IProgress<HlsProgress>
+    private sealed class Fetching(StreamRun run) : IProgress<StreamFetchProgress>
     {
-        public void Report(HlsProgress value) => run.OnFetched(value);
+        public void Report(StreamFetchProgress value) => run.OnFetched(value);
     }
 
     private sealed class Joining(StreamRun run) : IProgress<double>

@@ -25,14 +25,14 @@ public sealed class TsRemuxTests : IDisposable
         return path;
     }
 
-    private HlsSavedTrack Track(HlsTrackKind kind, params byte[][] segments) => Track(kind, segments.Select(s => (s, false)).ToArray());
+    private SavedTrack Track(StreamTrackKind kind, params byte[][] segments) => Track(kind, segments.Select(s => (s, false)).ToArray());
 
-    private HlsSavedTrack Track(HlsTrackKind kind, params (byte[] Data, bool Discontinuity)[] segments) =>
-        new(kind, [.. segments.Select((s, i) => new HlsSavedSegment(i, Save(s.Data), null, TimeSpan.FromSeconds(1), s.Discontinuity))]);
+    private SavedTrack Track(StreamTrackKind kind, params (byte[] Data, bool Discontinuity)[] segments) =>
+        new(kind, [.. segments.Select((s, i) => new SavedSegment(i, Save(s.Data), null, TimeSpan.FromSeconds(1), s.Discontinuity))]);
 
-    private async Task<(byte[] File, Mp4Inspector.File Mp4)> RemuxAsync(params HlsSavedTrack[] tracks)
+    private async Task<(byte[] File, Mp4Inspector.File Mp4)> RemuxAsync(params SavedTrack[] tracks)
     {
-        var container = await StreamRemuxer.RemuxAsync(new HlsDownloadResult(tracks, 0, false), Output);
+        var container = await StreamRemuxer.RemuxAsync(new SavedStream(tracks, 0, false), Output);
         Assert.Equal(StreamContainer.Mp4, container);
         byte[] file = await File.ReadAllBytesAsync(Output);
         return (file, Mp4Inspector.Read(file));
@@ -98,7 +98,7 @@ public sealed class TsRemuxTests : IDisposable
         byte[] Ts(int k) => Segment(H264AndAac,
             [.. VideoPes(pictures[k]), .. AudioPes([.. audio[k].Select(f => Adts(f))], audioTimes[k], chunk: 150)]);
 
-        var (file, mp4) = await RemuxAsync(Track(HlsTrackKind.Main, Ts(0), Ts(1)));
+        var (file, mp4) = await RemuxAsync(Track(StreamTrackKind.Main, Ts(0), Ts(1)));
 
         Assert.Equal(["ftyp", "moov", "mdat"], mp4.TopLevel);
         Assert.False(File.Exists(Output + ".samples")); // The temporary file is gone.
@@ -132,7 +132,7 @@ public sealed class TsRemuxTests : IDisposable
         var first = Pictures(5_000_000, 6, 1);
         var second = Pictures(0, 6, 2, SmallSps); // The clock starts again, and so does the encoder.
 
-        var (file, mp4) = await RemuxAsync(Track(HlsTrackKind.Main,
+        var (file, mp4) = await RemuxAsync(Track(StreamTrackKind.Main,
             (Segment(H264Only, VideoPes(first)), false), (Segment(H264Only, VideoPes(second)), true)));
 
         var v = mp4.Tracks.Single();
@@ -156,7 +156,7 @@ public sealed class TsRemuxTests : IDisposable
             .. VideoPes(pictures.Skip(1)),
         ];
 
-        var (file, mp4) = await RemuxAsync(Track(HlsTrackKind.Main, Segment(H264Only, pes)));
+        var (file, mp4) = await RemuxAsync(Track(StreamTrackKind.Main, Segment(H264Only, pes)));
 
         AssertVideo(file, mp4.Tracks.Single(), pictures);
     }
@@ -172,7 +172,7 @@ public sealed class TsRemuxTests : IDisposable
             (VideoPid, Pes(0xE0, 903_000, null, AnnexB(Slice(false, 60, 2)), bounded: false)),
         };
 
-        var (_, mp4) = await RemuxAsync(Track(HlsTrackKind.Main, Segment(H264Only, pes)));
+        var (_, mp4) = await RemuxAsync(Track(StreamTrackKind.Main, Segment(H264Only, pes)));
 
         var v = mp4.Tracks.Single();
         Assert.Equal([true, false], v.Samples.Select(s => s.Sync));
@@ -190,8 +190,8 @@ public sealed class TsRemuxTests : IDisposable
         byte[] Packed(int k, long time) => [.. Id3Timestamp(time), .. frames[k].SelectMany(f => Adts(f))];
 
         var (file, mp4) = await RemuxAsync(
-            Track(HlsTrackKind.Main, Segment(H264Only, VideoPes(pictures))),
-            Track(HlsTrackKind.Audio, Packed(0, audioStart), Packed(1, audioStart + 5 * AacTicks + 100))); // Off by about 1 ms: not a gap.
+            Track(StreamTrackKind.Main, Segment(H264Only, VideoPes(pictures))),
+            Track(StreamTrackKind.Audio, Packed(0, audioStart), Packed(1, audioStart + 5 * AacTicks + 100))); // Off by about 1 ms: not a gap.
 
         var a = mp4.Tracks[1];
         Assert.Equal([.. frames[0], .. frames[1]], a.Samples.Select(s => SampleData(file, s)));
@@ -205,7 +205,7 @@ public sealed class TsRemuxTests : IDisposable
         var frames = AacFrames(6, 1);
         long[] times = [0, AacTicks, 2 * AacTicks, 12 * AacTicks, 13 * AacTicks, 14 * AacTicks]; // Nine frames missing.
 
-        var (_, mp4) = await RemuxAsync(Track(HlsTrackKind.Main,
+        var (_, mp4) = await RemuxAsync(Track(StreamTrackKind.Main,
             Segment([(0x0F, AudioPid, [])], AudioPes([.. frames.Select(f => Adts(f))], times, chunk: 0))));
 
         Assert.Equal([1024u, 1024u, 10 * 1024u, 1024u, 1024u, 1024u], mp4.Tracks.Single().Samples.Select(s => s.Duration));
@@ -246,7 +246,7 @@ public sealed class TsRemuxTests : IDisposable
         long tick = codec == "mp3" ? 1152L * 90000 / 44100 : codec == "eac3-3" ? 768 * 90000 / 48000 : 1536 * 90000 / 48000;
         var times = Enumerable.Range(0, 8).Select(i => i * tick).ToList();
 
-        var (file, mp4) = await RemuxAsync(Track(HlsTrackKind.Main,
+        var (file, mp4) = await RemuxAsync(Track(StreamTrackKind.Main,
             Segment([(streamType, AudioPid, descriptors)], AudioPes(frames, times, chunk: 500, streamId: 0xBD))));
 
         var a = mp4.Tracks.Single();
@@ -264,7 +264,7 @@ public sealed class TsRemuxTests : IDisposable
     public async Task VideoAndAudioThatCantBeSavedYet_AreRefused_NotLeftOut(byte streamType, string name)
     {
         var pes = new[] { (VideoPid, Pes(0xE0, 0, null, [1, 2, 3])) };
-        var download = new HlsDownloadResult([Track(HlsTrackKind.Main, Segment([(streamType, VideoPid, [])], pes))], 0, false);
+        var download = new SavedStream([Track(StreamTrackKind.Main, Segment([(streamType, VideoPid, [])], pes))], 0, false);
 
         var error = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(download, Output));
 
@@ -277,7 +277,7 @@ public sealed class TsRemuxTests : IDisposable
         var pictures = Pictures(900_000, 3, 1);
         var pes = VideoPes(pictures).Append((0x102, Pes(0xBD, 900_000, null, [.. "ID3"u8, 4, 0, 0, 0, 0, 0, 0])));
 
-        var (file, mp4) = await RemuxAsync(Track(HlsTrackKind.Main, Segment([(0x1B, VideoPid, []), (0x15, 0x102, [])], pes)));
+        var (file, mp4) = await RemuxAsync(Track(StreamTrackKind.Main, Segment([(0x1B, VideoPid, []), (0x15, 0x102, [])], pes)));
 
         AssertVideo(file, mp4.Tracks.Single(), pictures);
     }
@@ -286,7 +286,7 @@ public sealed class TsRemuxTests : IDisposable
     public async Task ASampleAesStream_IsRefusedAgain()
     {
         var pes = VideoPes(Pictures(0, 2, 1));
-        var download = new HlsDownloadResult([Track(HlsTrackKind.Main, Segment([(0xDB, VideoPid, [])], pes))], 0, false);
+        var download = new SavedStream([Track(StreamTrackKind.Main, Segment([(0xDB, VideoPid, [])], pes))], 0, false);
 
         await Assert.ThrowsAsync<ContentProtectedException>(() => StreamRemuxer.RemuxAsync(download, Output));
 
@@ -298,13 +298,13 @@ public sealed class TsRemuxTests : IDisposable
     {
         string init = Save(Fmp4Builder.Init(1000, new Fmp4Builder.Track(1, "vide", 90000, Fmp4Builder.VideoEntry())));
         byte[] fragment = Fmp4Builder.Segment(new Fmp4Builder.Fragment(1, 0, Fmp4Builder.Samples(2, 10, 3000, 1)));
-        var track = new HlsSavedTrack(HlsTrackKind.Main,
+        var track = new SavedTrack(StreamTrackKind.Main,
         [
-            new HlsSavedSegment(0, Save(fragment), init, TimeSpan.FromSeconds(1), false),
-            new HlsSavedSegment(1, Save(Segment(H264Only, VideoPes(Pictures(0, 2, 1)))), null, TimeSpan.FromSeconds(1), false),
+            new SavedSegment(0, Save(fragment), init, TimeSpan.FromSeconds(1), false),
+            new SavedSegment(1, Save(Segment(H264Only, VideoPes(Pictures(0, 2, 1)))), null, TimeSpan.FromSeconds(1), false),
         ]);
 
-        var error = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(new HlsDownloadResult([track], 0, false), Output));
+        var error = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(new SavedStream([track], 0, false), Output));
 
         Assert.Contains("mixes fragmented MP4 and MPEG-TS", error.Message);
     }

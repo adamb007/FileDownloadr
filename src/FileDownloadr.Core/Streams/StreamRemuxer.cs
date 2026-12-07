@@ -21,7 +21,7 @@ public static class StreamRemuxer
     /// <see cref="StreamFormatException"/>. MPEG-TS needs a temporary file beside the output, about the size of the media.
     /// </summary>
     public static Task<StreamContainer> RemuxAsync(
-        HlsDownloadResult download,
+        SavedStream download,
         string outputPath,
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default) =>
@@ -43,7 +43,7 @@ public static class StreamRemuxer
 
     /// <param name="alwaysLarge">Write 64-bit offsets even for a small file (for tests).</param>
     internal static async Task<StreamContainer> RemuxAsync(
-        HlsDownloadResult download, string outputPath, IProgress<double>? progress, bool alwaysLarge, CancellationToken cancellationToken)
+        SavedStream download, string outputPath, IProgress<double>? progress, bool alwaysLarge, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(download);
         string samplesPath = outputPath + ".samples";
@@ -138,10 +138,10 @@ public static class StreamRemuxer
     }
 
     private static async Task<(uint MovieTimescale, List<Mp4OutputTrack> Tracks, List<string> Sources)> ReadAsync(
-        HlsDownloadResult download, string samplesPath, IProgress<double>? progress, CancellationToken ct)
+        SavedStream download, string samplesPath, IProgress<double>? progress, CancellationToken ct)
     {
         var inits = new Dictionary<string, (uint MovieTimescale, List<Mp4SourceTrack> Tracks)>(StringComparer.Ordinal);
-        var builders = new Dictionary<(HlsTrackKind, string Handler, int Ordinal), TrackBuilder>();
+        var builders = new Dictionary<(StreamTrackKind, string Handler, int Ordinal), TrackBuilder>();
         var read = new List<ReadTrack>();
         var sources = new List<string>();
         uint movieTimescale = 0;
@@ -230,10 +230,10 @@ public static class StreamRemuxer
 
     /// <summary>Reads a fragmented MP4 segment (and its init segment, the first time) into the track builders.</summary>
     private static async Task<uint> ReadFragmentAsync(
-        HlsTrackKind kind,
-        HlsSavedSegment segment,
+        StreamTrackKind kind,
+        SavedSegment segment,
         Dictionary<string, (uint MovieTimescale, List<Mp4SourceTrack> Tracks)> inits,
-        Dictionary<(HlsTrackKind, string Handler, int Ordinal), TrackBuilder> builders,
+        Dictionary<(StreamTrackKind, string Handler, int Ordinal), TrackBuilder> builders,
         List<TrackBuilder> order,
         List<string> sources,
         uint movieTimescale,

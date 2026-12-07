@@ -108,11 +108,6 @@ public sealed record HlsMediaPlaylist(Uri Uri, IReadOnlyList<HlsSegment> Segment
 }
 
 /// <summary>Part of a file: <paramref name="Length"/> bytes from <paramref name="Offset"/>.</summary>
-public sealed record HlsByteRange(long Offset, long Length)
-{
-    public long End => Offset + Length;
-}
-
 /// <summary>An AES-128 key (the only kind the protection check lets through).</summary>
 public sealed record HlsKey(Uri Uri, byte[]? Iv)
 {
@@ -129,7 +124,7 @@ public sealed record HlsKey(Uri Uri, byte[]? Iv)
 
 /// <summary>The init segment (<c>#EXT-X-MAP</c>) of fragmented MP4 segments.</summary>
 /// <param name="Key">The key it is encrypted with, if any; its IV is always given (RFC 8216, 4.3.2.5).</param>
-public sealed record HlsInitSection(Uri Uri, HlsByteRange? ByteRange, HlsKey? Key = null);
+public sealed record HlsInitSection(Uri Uri, StreamByteRange? ByteRange, HlsKey? Key = null);
 
 public sealed record HlsSegment
 {
@@ -139,7 +134,7 @@ public sealed record HlsSegment
 
     public required long SequenceNumber { get; init; }
 
-    public HlsByteRange? ByteRange { get; init; }
+    public StreamByteRange? ByteRange { get; init; }
 
     /// <summary>The key to decrypt it with, or null when it isn't encrypted.</summary>
     public HlsKey? Key { get; init; }

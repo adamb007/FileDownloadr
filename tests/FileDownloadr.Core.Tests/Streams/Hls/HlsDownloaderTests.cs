@@ -57,13 +57,13 @@ public sealed class HlsDownloaderTests : IDisposable
         return aes.EncryptCbc(plain, iv, PaddingMode.PKCS7);
     }
 
-    private sealed class Reports : IProgress<HlsProgress>
+    private sealed class Reports : IProgress<StreamFetchProgress>
     {
-        public ConcurrentQueue<HlsProgress> All { get; } = new();
+        public ConcurrentQueue<StreamFetchProgress> All { get; } = new();
 
-        public Action<HlsProgress>? OnReport { get; init; }
+        public Action<StreamFetchProgress>? OnReport { get; init; }
 
-        public void Report(HlsProgress value)
+        public void Report(StreamFetchProgress value)
         {
             All.Enqueue(value);
             OnReport?.Invoke(value);
@@ -99,7 +99,7 @@ public sealed class HlsDownloaderTests : IDisposable
         Assert.Equal(1080, plan.Variant!.Height);
         Assert.Equal(StreamContainer.Mp4, plan.Container);
 
-        Assert.Equal([HlsTrackKind.Main, HlsTrackKind.Audio], result.Tracks.Select(t => t.Kind));
+        Assert.Equal([StreamTrackKind.Main, StreamTrackKind.Audio], result.Tracks.Select(t => t.Kind));
         var video = result.Tracks[0];
         Assert.Equal([0L, 1, 2, 3, 4], video.Segments.Select(s => s.SequenceNumber));
         for (int n = 0; n < 5; n++)
@@ -498,7 +498,7 @@ public sealed class HlsDownloaderTests : IDisposable
             360p/index.m3u8
             """);
         await Assert.ThrowsAsync<ArgumentException>(() => Downloader().PlanAsync(FakeStreamServer.Url("/two/master.m3u8"),
-            (_, _) => Task.FromResult(new HlsVariant { Uri = FakeStreamServer.Url("/elsewhere.m3u8") })));
+            (_, _) => Task.FromResult(new StreamQuality { Height = 720, Bandwidth = 3000000 })));
     }
 
     [Fact]

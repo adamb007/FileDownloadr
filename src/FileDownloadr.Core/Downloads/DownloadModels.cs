@@ -30,7 +30,7 @@ public sealed record DownloadRequest
     /// Optional, for a stream offered in several qualities: given them, best first, returns the one to download. Throw
     /// <see cref="OperationCanceledException"/> to not add the download. Without it, the best quality is downloaded.
     /// </summary>
-    public Func<IReadOnlyList<Streams.Hls.HlsVariant>, CancellationToken, Task<Streams.Hls.HlsVariant>>? ChooseStreamQuality { get; init; }
+    public Func<IReadOnlyList<Streams.StreamQuality>, CancellationToken, Task<Streams.StreamQuality>>? ChooseStreamQuality { get; init; }
 
     public int MaxConnections { get; init; } = DefaultConnections;
 

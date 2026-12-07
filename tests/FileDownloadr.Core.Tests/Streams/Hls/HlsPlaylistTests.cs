@@ -123,9 +123,9 @@ public class HlsPlaylistTests
         var media = Assert.IsType<HlsMediaPlaylist>(HlsPlaylist.Parse(playlist, Base));
 
         Assert.Equal([7L, 8, 9, 10], media.Segments.Select(s => s.SequenceNumber));
-        Assert.Equal(new HlsInitSection(new Uri("https://cdn.example.com/show/main.mp4"), new HlsByteRange(0, 720)), media.Segments[0].InitSection);
-        Assert.Equal(new HlsByteRange(720, 50000), media.Segments[0].ByteRange);
-        Assert.Equal(new HlsByteRange(50720, 42000), media.Segments[1].ByteRange); // Carries on from the last one.
+        Assert.Equal(new HlsInitSection(new Uri("https://cdn.example.com/show/main.mp4"), new StreamByteRange(0, 720)), media.Segments[0].InitSection);
+        Assert.Equal(new StreamByteRange(720, 50000), media.Segments[0].ByteRange);
+        Assert.Equal(new StreamByteRange(50720, 42000), media.Segments[1].ByteRange); // Carries on from the last one.
         Assert.Equal(TimeSpan.FromSeconds(4.004), media.Segments[1].Duration);
         Assert.False(media.Segments[1].Discontinuity);
         Assert.True(media.Segments[2].Discontinuity);

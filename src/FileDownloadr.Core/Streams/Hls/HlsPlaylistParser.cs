@@ -212,11 +212,11 @@ internal static class HlsPlaylistParser
                     var attributes = Attributes(line);
                     if (!attributes.TryGetValue("URI", out string? uri))
                         throw Error(line, "the init segment has no link");
-                    HlsByteRange? range = null;
+                    StreamByteRange? range = null;
                     if (attributes.TryGetValue("BYTERANGE", out string? text))
                     {
                         var (length, offset) = ParseByteRange(line, text);
-                        range = new HlsByteRange(offset ?? 0, length);
+                        range = new StreamByteRange(offset ?? 0, length);
                     }
 
                     if (key is { Iv: null })
@@ -240,12 +240,12 @@ internal static class HlsPlaylistParser
     }
 
     /// <summary>A byte range without an offset carries on from the previous segment, which must be the same file.</summary>
-    private static HlsByteRange ContinueRange(Line line, (long Length, long? Offset) range, Uri uri, List<HlsSegment> segments)
+    private static StreamByteRange ContinueRange(Line line, (long Length, long? Offset) range, Uri uri, List<HlsSegment> segments)
     {
         if (range.Offset is { } offset)
-            return new HlsByteRange(offset, range.Length);
+            return new StreamByteRange(offset, range.Length);
         if (segments.Count > 0 && segments[^1] is { ByteRange: { } previous } last && last.Uri == uri)
-            return new HlsByteRange(previous.End, range.Length);
+            return new StreamByteRange(previous.End, range.Length);
         throw Error(line, "a segment's byte range has no start");
     }
 

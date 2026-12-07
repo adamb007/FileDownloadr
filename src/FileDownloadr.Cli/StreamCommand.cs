@@ -56,7 +56,7 @@ internal static class StreamCommand
             Console.WriteLine();
 
             var started = DateTime.UtcNow;
-            var progress = new SyncProgress<HlsProgress>(p =>
+            var progress = new SyncProgress<StreamFetchProgress>(p =>
             {
                 live = p.IsLive;
                 string share = p.Fraction is double fraction ? $"{fraction * 100,5:0.0}%" : "  live";

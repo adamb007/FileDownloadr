@@ -3,7 +3,7 @@ using FileDownloadr.App.Services;
 using FileDownloadr.App.Tests.Infrastructure;
 using FileDownloadr.App.ViewModels;
 using FileDownloadr.Core.Downloads;
-using FileDownloadr.Core.Streams.Hls;
+using FileDownloadr.Core.Streams;
 using FileDownloadr.Core.Tests.Infrastructure;
 using FileDownloadr.Core.Tests.Streams.Remux;
 
@@ -150,9 +150,8 @@ public class StreamTests
     public void QualityLabels_SayThePictureAndBitRate_AndTheCodecWhenThereIsAChoice()
     {
         using var _ = new InvariantCulture();
-        HlsVariant Variant(int? height, long bandwidth, string codecs, double? fps = null) => new()
+        StreamQuality Variant(int? height, long bandwidth, string codecs, double? fps = null) => new()
         {
-            Uri = new Uri($"https://example.test/{height}-{bandwidth}.m3u8"),
             Height = height,
             Width = height * 16 / 9,
             Bandwidth = bandwidth,

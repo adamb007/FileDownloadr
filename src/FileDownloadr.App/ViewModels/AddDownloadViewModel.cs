@@ -4,7 +4,7 @@ using FileDownloadr.App.Services;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
-using FileDownloadr.Core.Streams.Hls;
+using FileDownloadr.Core.Streams;
 
 namespace FileDownloadr.App.ViewModels;
 
@@ -19,7 +19,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     private readonly IDialogs _dialogs;
     private readonly AppSettings _settings;
     private CancellationTokenSource? _checking;
-    private TaskCompletionSource<HlsVariant>? _choosing;
+    private TaskCompletionSource<StreamQuality>? _choosing;
 
     public AddDownloadViewModel(DownloadManager manager, IDialogs dialogs, AppSettings settings, string? url)
     {
@@ -180,9 +180,9 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     }
 
     /// <summary>Shows a stream's qualities and waits for one to be chosen (Add clicked) or the dialog to be cancelled.</summary>
-    private async Task<HlsVariant> ChooseQualityAsync(IReadOnlyList<HlsVariant> variants, CancellationToken cancellationToken)
+    private async Task<StreamQuality> ChooseQualityAsync(IReadOnlyList<StreamQuality> variants, CancellationToken cancellationToken)
     {
-        var choosing = new TaskCompletionSource<HlsVariant>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var choosing = new TaskCompletionSource<StreamQuality>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var cancelled = cancellationToken.Register(() => choosing.TrySetCanceled(cancellationToken));
         Qualities = QualityChoice.For(variants);
         SelectedQuality = Qualities.FirstOrDefault();

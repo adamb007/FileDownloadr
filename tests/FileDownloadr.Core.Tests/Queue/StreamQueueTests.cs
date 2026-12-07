@@ -56,7 +56,7 @@ public sealed class StreamQueueTests : IAsyncLifetime
     }
 
     private Task<DownloadItem> AddAsync(string path, bool start = true, int connections = 4,
-        Func<IReadOnlyList<HlsVariant>, CancellationToken, Task<HlsVariant>>? choose = null) =>
+        Func<IReadOnlyList<StreamQuality>, CancellationToken, Task<StreamQuality>>? choose = null) =>
         Manager.AddAsync(new DownloadRequest
         {
             Url = FakeStreamServer.Url(path),
@@ -135,7 +135,7 @@ public sealed class StreamQueueTests : IAsyncLifetime
         _server.Add("/show/master.m3u8", SampleStream.Master(
             (360, 800_000, SampleStream.H264Aac), (2160, 20_000_000, "vp09.00.50.08,opus"), (1080, 5_000_000, SampleStream.H264Aac)));
         SampleStream.Serve(_server, "/show/360p/", 3);
-        IReadOnlyList<HlsVariant>? offered = null;
+        IReadOnlyList<StreamQuality>? offered = null;
 
         var added = await AddAsync("/show/master.m3u8", choose: (variants, _) =>
         {

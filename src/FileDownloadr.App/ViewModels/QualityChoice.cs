@@ -1,18 +1,17 @@
 using FileDownloadr.App.Services;
 using FileDownloadr.Core.Streams;
-using FileDownloadr.Core.Streams.Hls;
 
 namespace FileDownloadr.App.ViewModels;
 
 /// <summary>One quality a stream is offered in, as the Add Download dialog lists it: "1080p · 5.0 Mbit/s".</summary>
-public sealed record QualityChoice(string Label, HlsVariant Variant)
+public sealed record QualityChoice(string Label, StreamQuality Variant)
 {
     /// <summary>
     /// The qualities, in the order given (best first), labelled with their picture and bit rate, and their video codec
     /// when more than one is on offer. Qualities that would look the same (often the same video with other audio) are
     /// listed once, as the first of them.
     /// </summary>
-    public static IReadOnlyList<QualityChoice> For(IReadOnlyList<HlsVariant> variants)
+    public static IReadOnlyList<QualityChoice> For(IReadOnlyList<StreamQuality> variants)
     {
         bool showCodec = variants.Select(VideoCodec).Where(c => c is not null).Distinct().Count() > 1;
         var seen = new HashSet<string>();
@@ -31,7 +30,7 @@ public sealed record QualityChoice(string Label, HlsVariant Variant)
         return choices;
     }
 
-    private static string? VideoCodec(HlsVariant variant) =>
+    private static string? VideoCodec(StreamQuality variant) =>
         variant.Codecs.Where(StreamCodecs.IsVideo).Select(codec => codec.Split('.')[0].ToLowerInvariant()).FirstOrDefault() switch
         {
             "avc1" or "avc3" => "H.264",

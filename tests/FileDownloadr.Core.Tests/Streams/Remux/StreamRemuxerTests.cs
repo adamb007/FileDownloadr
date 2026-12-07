@@ -22,11 +22,11 @@ public sealed class StreamRemuxerTests : IDisposable
         return path;
     }
 
-    private static HlsDownloadResult Download(params HlsSavedTrack[] tracks) => new(tracks, 0, false);
+    private static SavedStream Download(params SavedTrack[] tracks) => new(tracks, 0, false);
 
     /// <summary>A track's segments, each fragment its own segment, all using one init segment.</summary>
-    private HlsSavedTrack Saved(HlsTrackKind kind, string initPath, IEnumerable<byte[]> segments) =>
-        new(kind, [.. segments.Select((data, i) => new HlsSavedSegment(i, Save(data), initPath, TimeSpan.FromSeconds(1), false))]);
+    private SavedTrack Saved(StreamTrackKind kind, string initPath, IEnumerable<byte[]> segments) =>
+        new(kind, [.. segments.Select((data, i) => new SavedSegment(i, Save(data), initPath, TimeSpan.FromSeconds(1), false))]);
 
     private sealed class Recorder : IProgress<double>
     {
@@ -58,8 +58,8 @@ public sealed class StreamRemuxerTests : IDisposable
             .Select((s, i) => s with { CompositionOffset = i % 2 == 0 ? 6000 : 0 }).ToList()).ToList();
         var audio = Enumerable.Range(0, 3).Select(k => Samples(15, 64, 1024, seed: 10 + k)).ToList();
         var download = Download(
-            Saved(HlsTrackKind.Main, videoInit, video.Select((samples, k) => Segment(new Fragment(1, (ulong)(k * 30000), samples)))),
-            Saved(HlsTrackKind.Audio, audioInit, audio.Select((samples, k) => Segment(new Fragment(1, (ulong)(k * 15360), samples)))));
+            Saved(StreamTrackKind.Main, videoInit, video.Select((samples, k) => Segment(new Fragment(1, (ulong)(k * 30000), samples)))),
+            Saved(StreamTrackKind.Audio, audioInit, audio.Select((samples, k) => Segment(new Fragment(1, (ulong)(k * 15360), samples)))));
         var progress = new Recorder();
 
         var container = await StreamRemuxer.RemuxAsync(download, Output, progress);
@@ -110,7 +110,7 @@ public sealed class StreamRemuxerTests : IDisposable
         var segments = Enumerable.Range(0, 2).Select(k => Segment(style,
             new Fragment(1, (ulong)(k * 6), video[k]), new Fragment(2, (ulong)(k * 9 * 1024), audio[k])));
 
-        await StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, init, segments)), Output);
+        await StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, init, segments)), Output);
 
         byte[] file = await File.ReadAllBytesAsync(Output);
         var mp4 = Mp4Inspector.Read(file);
@@ -127,11 +127,11 @@ public sealed class StreamRemuxerTests : IDisposable
         string advert = Save(Init(1000, new Track(7, "vide", 30000, VideoEntry(0x4D)))); // Another profile and timescale.
         string mainAgain = Save(Init(1000, new Track(1, "vide", 90000, VideoEntry(0x64)))); // Another file, same codec.
         var parts = Enumerable.Range(0, 3).Select(k => Samples(5, 200, k == 1 ? 1000u : 3000u, seed: k)).ToList();
-        var download = Download(new HlsSavedTrack(HlsTrackKind.Main,
+        var download = Download(new SavedTrack(StreamTrackKind.Main,
         [
-            new HlsSavedSegment(0, Save(Segment(new Fragment(1, 0, parts[0]))), main, TimeSpan.FromSeconds(1), false),
-            new HlsSavedSegment(1, Save(Segment(new Fragment(7, 0, parts[1]))), advert, TimeSpan.FromSeconds(1), true),
-            new HlsSavedSegment(2, Save(Segment(new Fragment(1, 15000, parts[2]))), mainAgain, TimeSpan.FromSeconds(1), true),
+            new SavedSegment(0, Save(Segment(new Fragment(1, 0, parts[0]))), main, TimeSpan.FromSeconds(1), false),
+            new SavedSegment(1, Save(Segment(new Fragment(7, 0, parts[1]))), advert, TimeSpan.FromSeconds(1), true),
+            new SavedSegment(2, Save(Segment(new Fragment(1, 15000, parts[2]))), mainAgain, TimeSpan.FromSeconds(1), true),
         ]));
 
         await StreamRemuxer.RemuxAsync(download, Output);
@@ -153,8 +153,8 @@ public sealed class StreamRemuxerTests : IDisposable
         var video = Samples(30, 100, 3000, seed: 1);
         var audio = Samples(50, 40, 1024, seed: 2);
         var download = Download(
-            Saved(HlsTrackKind.Main, videoInit, [Segment(new Fragment(1, 9000 + 900000, video))]), // Starts 0.1 s after the audio.
-            Saved(HlsTrackKind.Audio, audioInit, [Segment(new Fragment(1, 480000, audio))]));
+            Saved(StreamTrackKind.Main, videoInit, [Segment(new Fragment(1, 9000 + 900000, video))]), // Starts 0.1 s after the audio.
+            Saved(StreamTrackKind.Audio, audioInit, [Segment(new Fragment(1, 480000, audio))]));
 
         await StreamRemuxer.RemuxAsync(download, Output);
 
@@ -170,7 +170,7 @@ public sealed class StreamRemuxerTests : IDisposable
         string init = Save(Init(1000, new Track(1, "vide", 90000, VideoEntry())));
         var samples = Samples(8, 100, 3000, seed: 3).Select((s, i) => s with { CompositionOffset = i % 3 == 1 ? -3000 : 3000 }).ToList();
 
-        await StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, init, [Segment(new Fragment(1, 0, samples))])), Output);
+        await StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, init, [Segment(new Fragment(1, 0, samples))])), Output);
 
         byte[] file = await File.ReadAllBytesAsync(Output);
         AssertSamples(file, Mp4Inspector.Read(file).Tracks[0], samples);
@@ -184,7 +184,7 @@ public sealed class StreamRemuxerTests : IDisposable
         var audio = Samples(20, 30, 1024, seed: 5);
 
         await StreamRemuxer.RemuxAsync(
-            Download(Saved(HlsTrackKind.Main, init, [Segment(new Fragment(1, 0, video), new Fragment(2, 0, audio))])),
+            Download(Saved(StreamTrackKind.Main, init, [Segment(new Fragment(1, 0, video), new Fragment(2, 0, audio))])),
             Output, null, alwaysLarge: true, CancellationToken.None);
 
         byte[] file = await File.ReadAllBytesAsync(Output);
@@ -202,7 +202,7 @@ public sealed class StreamRemuxerTests : IDisposable
         var video = Samples(4, 100, 3000, seed: 6);
         var captions = Samples(2, 20, 500, seed: 7);
 
-        await StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, init, [Segment(new Fragment(1, 0, video), new Fragment(2, 0, captions))])), Output);
+        await StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, init, [Segment(new Fragment(1, 0, video), new Fragment(2, 0, captions))])), Output);
 
         Assert.Equal(["vide"], Mp4Inspector.Read(await File.ReadAllBytesAsync(Output)).Tracks.Select(t => t.Handler));
     }
@@ -213,7 +213,7 @@ public sealed class StreamRemuxerTests : IDisposable
         string init = Save(Streams.Mp4.Init(Streams.Mp4.Track(Streams.Mp4.VideoEntry("encv", Streams.Mp4.Sinf("avc1")))));
 
         await Assert.ThrowsAsync<ContentProtectedException>(() =>
-            StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, init, [Segment(new Fragment(1, 0, Samples(2, 10, 1, 1)))])), Output));
+            StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, init, [Segment(new Fragment(1, 0, Samples(2, 10, 1, 1)))])), Output));
 
         Assert.False(File.Exists(Output));
     }
@@ -225,7 +225,7 @@ public sealed class StreamRemuxerTests : IDisposable
         byte[] segment = [.. Segment(new Fragment(1, 0, Samples(2, 10, 3000, 1))), .. Streams.Mp4.Pssh(Streams.Mp4.Widevine)];
 
         await Assert.ThrowsAsync<ContentProtectedException>(() =>
-            StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, init, [segment])), Output));
+            StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, init, [segment])), Output));
 
         Assert.False(File.Exists(Output));
     }
@@ -233,8 +233,8 @@ public sealed class StreamRemuxerTests : IDisposable
     [Fact]
     public async Task ASegmentWithNoAudioOrVideo_SaysSo()
     {
-        var download = Download(new HlsSavedTrack(HlsTrackKind.Main,
-            [new HlsSavedSegment(0, Save(Ts.Segment(Ts.Pat(), Ts.ClearPmt(), Ts.Media(Ts.VideoPid))), null, TimeSpan.FromSeconds(6), false)]));
+        var download = Download(new SavedTrack(StreamTrackKind.Main,
+            [new SavedSegment(0, Save(Ts.Segment(Ts.Pat(), Ts.ClearPmt(), Ts.Media(Ts.VideoPid))), null, TimeSpan.FromSeconds(6), false)]));
 
         var error = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(download, Output));
 
@@ -258,7 +258,7 @@ public sealed class StreamRemuxerTests : IDisposable
         string init = Save(Init(1000, new Track(1, "vide", 90000, Streams.Mp4.Box("vp09", new byte[78])), new Track(2, "soun", 48000, AudioEntry("Opus"))));
 
         var error = await Assert.ThrowsAsync<StreamFormatException>(() => StreamRemuxer.RemuxAsync(
-            Download(Saved(HlsTrackKind.Main, init, [Segment(new Fragment(1, 0, Samples(2, 10, 3000, 1)), new Fragment(2, 0, Samples(2, 10, 960, 2)))])), Output));
+            Download(Saved(StreamTrackKind.Main, init, [Segment(new Fragment(1, 0, Samples(2, 10, 3000, 1)), new Fragment(2, 0, Samples(2, 10, 960, 2)))])), Output));
 
         Assert.Contains("(vp09, Opus) need WebM or MKV", error.Message);
     }
@@ -274,12 +274,12 @@ public sealed class StreamRemuxerTests : IDisposable
 
         // A file cut short fails the protection check first, which refuses what it can't read (rule 1).
         var cutShort = await Assert.ThrowsAsync<ContentProtectedException>(() =>
-            StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, init, [whole[..^20]])), Output));
+            StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, init, [whole[..^20]])), Output));
         Assert.Equal(ProtectionStatus.Uncertain, cutShort.Check.Status);
         var error = await Assert.ThrowsAsync<StreamFormatException>(() =>
-            StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, init, [lying])), Output));
+            StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, init, [lying])), Output));
         await Assert.ThrowsAsync<ContentProtectedException>(() =>
-            StreamRemuxer.RemuxAsync(Download(Saved(HlsTrackKind.Main, Save(Init(1000, new Track(1, "vide", 90000, VideoEntry()))[..^40]), [whole])), Output));
+            StreamRemuxer.RemuxAsync(Download(Saved(StreamTrackKind.Main, Save(Init(1000, new Track(1, "vide", 90000, VideoEntry()))[..^40]), [whole])), Output));
 
         Assert.StartsWith("The stream couldn't be saved: ", error.Message);
     }
