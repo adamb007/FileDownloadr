@@ -73,7 +73,7 @@ public static class FileNameResolver
         return name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name : Sanitize(name + extension);
     }
 
-    private static readonly string[] GenericStreamNames = ["index", "master", "playlist", "prog_index", "main", "manifest", "stream", "video"];
+    private static readonly string[] GenericStreamNames = ["index", "master", "playlist", "prog_index", "main", "manifest", "stream", "video", "dash", "mpd", "out", "playlist_dash", "stream_dash", "dash_manifest"];
 
     private static string? StreamNameFromUrl(Uri url)
     {

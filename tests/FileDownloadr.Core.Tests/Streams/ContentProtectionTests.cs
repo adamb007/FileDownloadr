@@ -349,6 +349,26 @@ public class ContentProtectionTests
     }
 
     [Fact]
+    public void WebM_TheInitBytesOfAWholeFile_AreChecked_ThoughTheSegmentCarriesOnPastThem()
+    {
+        // DASH on-demand WebM: the init segment is the file's start, cut off before the clusters.
+        static byte[] InitOf(params byte[][] tracks)
+        {
+            byte[] info = WebM.Element(WebM.Info, WebM.Uint(WebM.TimecodeScale, 1));
+            byte[] tracksElement = WebM.Element(WebM.Tracks, tracks);
+            byte[] file = [.. WebM.Header(), .. WebM.Element(WebM.Segment, info, tracksElement, WebM.Cluster1(), WebM.Cluster1())];
+            return file[..(WebM.Header().Length + 12 + info.Length + tracksElement.Length)];
+        }
+
+        byte[] clear = InitOf(WebM.Track(1, "V_VP9"), WebM.Track(2, "A_OPUS"));
+        byte[] encrypted = InitOf(WebM.Track(1, "V_VP9", WebM.EncryptedEncoding()));
+
+        Assert.Equal(ProtectionCheck.Clear, ContentProtection.CheckSegment(clear));
+        Assert.Equal(ProtectionStatus.Protected, ContentProtection.CheckSegment(encrypted).Status);
+        Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment(clear.AsSpan(0, clear.Length - 5)).Status); // The tracks cut short.
+    }
+
+    [Fact]
     public void WebM_ContentEncryption_IsRefusedWhateverTheEncodingType()
     {
         byte[] encryptionOnly = WebM.File(WebM.Track(1, "V_VP9", WebM.Element(WebM.ContentEncodings,

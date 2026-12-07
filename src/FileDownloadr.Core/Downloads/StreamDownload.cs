@@ -1,4 +1,16 @@
+using FileDownloadr.Core.Streams.Dash;
+
 namespace FileDownloadr.Core.Downloads;
+
+/// <summary>How a stream is described.</summary>
+public enum StreamFormat
+{
+    /// <summary>HLS: playlists. The default, so streams saved before DASH was supported still load as HLS.</summary>
+    Hls,
+
+    /// <summary>DASH: a manifest (MPD).</summary>
+    Dash,
+}
 
 /// <summary>
 /// A stream download's saved state: which playlists to fetch (the quality chosen when it was added, so resuming fetches
@@ -6,11 +18,21 @@ namespace FileDownloadr.Core.Downloads;
 /// </summary>
 public sealed class StreamDownload
 {
-    /// <summary>The chosen quality's media playlist (video, or everything when the audio is inside it).</summary>
+    public StreamFormat Format { get; set; }
+
+    /// <summary>
+    /// HLS: the chosen quality's media playlist (video, or everything when the audio is inside it). DASH: the manifest.
+    /// </summary>
     public required Uri Playlist { get; set; }
 
-    /// <summary>The separate audio track's media playlist, if it has one.</summary>
+    /// <summary>HLS: the separate audio track's media playlist, if it has one.</summary>
     public Uri? AudioPlaylist { get; set; }
+
+    /// <summary>DASH: the chosen representation (the video, or the audio of an audio-only stream), to find it again.</summary>
+    public DashRepresentationKey? Representation { get; set; }
+
+    /// <summary>DASH: the separate audio's representation, if there is one.</summary>
+    public DashRepresentationKey? AudioRepresentation { get; set; }
 
     /// <summary>The chosen quality's picture height, such as 720, when the playlist said.</summary>
     public int? Height { get; set; }

@@ -29,6 +29,10 @@
     <Compile Include="..\FileDownloadr.Core.Tests\Infrastructure\FakeStreamServer.cs" Link="Infrastructure\FakeStreamServer.cs" />
     <Compile Include="..\FileDownloadr.Core.Tests\Streams\Remux\TsBuilder.cs" Link="Infrastructure\TsBuilder.cs" />
     <Compile Include="..\FileDownloadr.Core.Tests\Streams\Remux\SampleStream.cs" Link="Infrastructure\SampleStream.cs" />
+    <!-- A small DASH stream (fragmented MP4) that can really be saved. -->
+    <Compile Include="..\FileDownloadr.Core.Tests\Streams\SampleSegments.cs" Link="Infrastructure\SampleSegments.cs" />
+    <Compile Include="..\FileDownloadr.Core.Tests\Streams\Remux\Fmp4Builder.cs" Link="Infrastructure\Fmp4Builder.cs" />
+    <Compile Include="..\FileDownloadr.Core.Tests\Streams\Dash\SampleDash.cs" Link="Infrastructure\SampleDash.cs" />
   </ItemGroup>
 
   <ItemGroup>

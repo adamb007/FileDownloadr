@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FileDownloadr.Core.Streams;
+using FileDownloadr.Core.Streams.Dash;
 using FileDownloadr.Core.Streams.Hls;
 
 namespace FileDownloadr.Core.Downloads;
@@ -125,12 +126,32 @@ internal sealed class StreamRun
         if (_stream.StopRecording)
             await stop.CancelAsync().ConfigureAwait(false); // Stopped earlier: pick up what is listed, then join.
 
-        var downloader = new HlsDownloader(_engine, _state.Headers, _state.MaxConnections, _downloadLimiter)
+        SavedStream result;
+        if (_stream.Format == StreamFormat.Dash)
         {
-            ReloadInterval = _engine.StreamReloadInterval,
-        };
-        var plan = new HlsStreamPlan { Playlist = _stream.Playlist, AudioPlaylist = _stream.AudioPlaylist };
-        var result = await downloader.DownloadAsync(plan, work, new Fetching(this), stop.Token, ct).ConfigureAwait(false);
+            var downloader = new DashDownloader(_engine, _state.Headers, _state.MaxConnections, _downloadLimiter)
+            {
+                ReloadInterval = _engine.StreamReloadInterval,
+                Clock = _engine.StreamClock,
+            };
+            var plan = new DashStreamPlan
+            {
+                Manifest = _stream.Playlist,
+                Main = _stream.Representation ?? throw new DownloadException("The stream's saved state doesn't say which quality to download."),
+                Audio = _stream.AudioRepresentation,
+            };
+            result = await downloader.DownloadAsync(plan, work, new Fetching(this), stop.Token, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var downloader = new HlsDownloader(_engine, _state.Headers, _state.MaxConnections, _downloadLimiter)
+            {
+                ReloadInterval = _engine.StreamReloadInterval,
+            };
+            var plan = new HlsStreamPlan { Playlist = _stream.Playlist, AudioPlaylist = _stream.AudioPlaylist };
+            result = await downloader.DownloadAsync(plan, work, new Fetching(this), stop.Token, ct).ConfigureAwait(false);
+        }
+
         lock (_gate)
             _stream.StopRecording |= stop.IsCancellationRequested;
         return result;

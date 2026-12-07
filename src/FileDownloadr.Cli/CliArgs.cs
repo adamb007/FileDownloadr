@@ -20,6 +20,9 @@ internal sealed class CliArgs
 
     public bool Cancel { get; private set; }
 
+    /// <summary>For live streams: stop recording after this many seconds.</summary>
+    public int? RecordSeconds { get; private set; }
+
     /// <summary>For streams: the tallest picture wanted, such as 720.</summary>
     public int? MaxHeight { get; private set; }
 
@@ -64,6 +67,11 @@ internal sealed class CliArgs
                     if (!int.TryParse(Next(), out int connections) || connections is < 1 or > DownloadRequest.MaxAllowedConnections)
                         return Fail(out error, $"--connections must be between 1 and {DownloadRequest.MaxAllowedConnections}.");
                     result.Connections = connections;
+                    break;
+                case "--record-seconds":
+                    if (!int.TryParse(Next(), out int seconds) || seconds < 1)
+                        return Fail(out error, "--record-seconds needs a number of seconds such as 30.");
+                    result.RecordSeconds = seconds;
                     break;
                 case "--max-height":
                     if (!int.TryParse(Next(), out int height) || height < 1)
