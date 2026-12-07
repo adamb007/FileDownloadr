@@ -34,10 +34,21 @@ public static class StreamRemuxer
     public static void EnsureCanSave(HlsStreamPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.Container != StreamContainer.Mp4)
+        EnsureCanSave(plan.Container, plan.Variant?.Codecs ?? []);
+    }
+
+    /// <summary>
+    /// Throws <see cref="StreamFormatException"/> straight away, before anything is downloaded, when a stream that
+    /// needs <paramref name="container"/> for its <paramref name="codecs"/> (as its playlist or manifest gives them)
+    /// can't be saved.
+    /// </summary>
+    public static void EnsureCanSave(StreamContainer container, IReadOnlyList<string> codecs)
+    {
+        ArgumentNullException.ThrowIfNull(codecs);
+        if (container != StreamContainer.Mp4)
         {
-            string codecs = plan.Variant is { Codecs.Count: > 0 } variant ? $" ({string.Join(", ", variant.Codecs)})" : "";
-            throw new StreamFormatException($"its codecs{codecs} need {(plan.Container == StreamContainer.WebM ? "WebM" : "MKV")}, which can't be written yet");
+            string listed = codecs.Count > 0 ? $" ({string.Join(", ", codecs)})" : "";
+            throw new StreamFormatException($"its codecs{listed} need {(container == StreamContainer.WebM ? "WebM" : "MKV")}, which can't be written yet");
         }
     }
 
