@@ -258,7 +258,6 @@ public sealed class TsRemuxTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0x24, "H.265 (HEVC) video")]
     [InlineData(0x02, "MPEG-2 video")]
     [InlineData(0x90, "audio or video of MPEG-TS stream type 0x90")]
     public async Task VideoAndAudioThatCantBeSavedYet_AreRefused_NotLeftOut(byte streamType, string name)

@@ -9,7 +9,7 @@ internal sealed record TsOutputTrack(Mp4OutputTrack Output, double Start, long M
 
 /// <summary>
 /// Reads one HLS track's MPEG-TS (or packed audio) segments, in order, into MP4 samples. The sample data goes into a
-/// file of its own (the caller's): H.264 is changed from start codes to lengths, with the parameter sets moved into
+/// file of its own (the caller's): H.264 and H.265 are changed from start codes to lengths, with the parameter sets moved into
 /// the sample entry, and ADTS headers are left out; the coded audio and video are copied unchanged (rule 2).
 /// </summary>
 internal sealed class TsReader
@@ -37,7 +37,11 @@ internal sealed class TsReader
 
         public List<Sample> Samples { get; } = [];
 
-        // H.264: the parameter sets so far, by id.
+        // H.264 and H.265: the parameter sets so far, by id (H.265 also has video parameter sets), and which codec.
+        public bool Hevc { get; set; }
+
+        public SortedDictionary<int, byte[]> Vps { get; } = [];
+
         public SortedDictionary<int, byte[]> Sps { get; } = [];
 
         public SortedDictionary<int, byte[]> Pps { get; } = [];
@@ -70,7 +74,7 @@ internal sealed class TsReader
     private readonly record struct Sample(long Time, int CompositionOffset, long Offset, int Size, bool Sync, int Entry, long Nominal);
 
     /// <summary>One elementary stream of a segment, and what it holds.</summary>
-    private sealed record Input(Track Track, AudioCodec? Audio, List<TsPes> Packets);
+    private sealed record Input(Track Track, AudioCodec? Audio, List<TsPes> Packets, bool Hevc = false);
 
     public bool HasTracks => _order.Count > 0;
 
@@ -86,7 +90,7 @@ internal sealed class TsReader
                 continue;
             int ordinal = ordinals.GetValueOrDefault(kind.Handler);
             ordinals[kind.Handler] = ordinal + 1;
-            inputs.Add(new Input(TrackFor(kind.Handler, ordinal), kind.Audio, stream.Packets));
+            inputs.Add(new Input(TrackFor(kind.Handler, ordinal), kind.Audio, stream.Packets, kind.Hevc));
         }
 
         Process(inputs, discontinuity, fileOffset, output);
@@ -123,24 +127,25 @@ internal sealed class TsReader
         return track;
     }
 
-    private static (string Handler, AudioCodec? Audio)? Classify(TsElementaryStream stream)
+    private static (string Handler, AudioCodec? Audio, bool Hevc)? Classify(TsElementaryStream stream)
     {
         switch (stream.StreamType)
         {
-            case 0x1B: return ("vide", null);
-            case 0x0F: return ("soun", AudioCodec.Aac);
-            case 0x03 or 0x04: return ("soun", AudioCodec.MpegAudio);
-            case 0x81: return ("soun", AudioCodec.Ac3);
-            case 0x87: return ("soun", AudioCodec.Eac3);
+            case 0x1B: return ("vide", null, false);
+            case 0x24: return ("vide", null, true);
+            case 0x0F: return ("soun", AudioCodec.Aac, false);
+            case 0x03 or 0x04: return ("soun", AudioCodec.MpegAudio, false);
+            case 0x81: return ("soun", AudioCodec.Ac3, false);
+            case 0x87: return ("soun", AudioCodec.Eac3, false);
             case 0x06:
                 // Private data: AC-3 or E-AC-3 when a descriptor says so (DVB), otherwise subtitles, teletext and such.
                 for (int i = 0; i + 2 <= stream.Descriptors.Length; i += 2 + stream.Descriptors[i + 1])
                 {
                     var body = stream.Descriptors.AsSpan(i + 2, Math.Min(stream.Descriptors[i + 1], stream.Descriptors.Length - i - 2));
                     if (stream.Descriptors[i] == 0x6A || (stream.Descriptors[i] == 0x05 && body.SequenceEqual("AC-3"u8)))
-                        return ("soun", AudioCodec.Ac3);
+                        return ("soun", AudioCodec.Ac3, false);
                     if (stream.Descriptors[i] == 0x7A || (stream.Descriptors[i] == 0x05 && body.SequenceEqual("EAC3"u8)))
-                        return ("soun", AudioCodec.Eac3);
+                        return ("soun", AudioCodec.Eac3, false);
                 }
 
                 return null;
@@ -152,7 +157,6 @@ internal sealed class TsReader
             0x02 => "MPEG-2 video",
             0x10 => "MPEG-4 Part 2 video",
             0x11 => "LATM AAC audio",
-            0x24 => "H.265 (HEVC) video",
             0x42 => "AVS video",
             0xEA => "VC-1 video",
             _ => null,
@@ -184,7 +188,7 @@ internal sealed class TsReader
             if (input.Audio is { } codec)
                 ReadAudio(input.Track, codec, input.Packets, Map, fileOffset, output);
             else
-                ReadVideo(input.Track, input.Packets, Map, fileOffset, output);
+                ReadVideo(input.Track, input.Hevc, input.Packets, Map, fileOffset, output);
             if (output.Position > start || input.Track.Samples.Count > 0)
                 _started = true;
             _end = Math.Max(_end, input.Track.End);
@@ -201,9 +205,17 @@ internal sealed class TsReader
         return value;
     }
 
-    private static void ReadVideo(Track track, List<TsPes> packets, Func<long, long> map, long fileOffset, MemoryStream output)
+    private static void ReadVideo(Track track, bool hevc, List<TsPes> packets, Func<long, long> map, long fileOffset, MemoryStream output)
     {
         track.Timescale = Clock;
+        if (track.Hevc != hevc)
+        {
+            // The codec changed (at a discontinuity): the old parameter sets mean nothing to the new one.
+            track.Hevc = hevc;
+            track.Vps.Clear();
+            track.Sps.Clear();
+            track.Pps.Clear();
+        }
 
         // An access unit (a picture) starts with a timestamped PES packet; packets without one continue it.
         var units = new List<(long Pts, long Dts, MemoryStream Data)>();
@@ -223,29 +235,40 @@ internal sealed class TsReader
             var keep = new List<ArraySegment<byte>>();
             foreach (var nal in nals)
             {
-                int type = H264.Type(nal);
-                if (type is H264.Sps or H264.Pps)
+                int type = hevc ? H265.Type(nal) : H264.Type(nal);
+                SortedDictionary<int, byte[]>? sets = hevc
+                    ? type switch { H265.Vps => track.Vps, H265.Sps => track.Sps, H265.Pps => track.Pps, _ => null }
+                    : type switch { H264.Sps => track.Sps, H264.Pps => track.Pps, _ => null };
+                if (sets is not null)
                 {
-                    var sets = type == H264.Sps ? track.Sps : track.Pps;
-                    int id = H264.ParameterSetId(nal);
+                    int id = hevc ? H265.ParameterSetId(nal) : H264.ParameterSetId(nal);
                     if (!sets.TryGetValue(id, out byte[]? existing) || !existing.AsSpan().SequenceEqual(nal))
                     {
                         sets[id] = nal.ToArray();
                         changed = true;
                     }
                 }
-                else if (type != H264.AccessUnitDelimiter)
+                else if (type != (hevc ? H265.AccessUnitDelimiter : H264.AccessUnitDelimiter))
                 {
-                    sync |= H264.IsSyncPoint(nal);
+                    sync |= hevc ? H265.IsSyncPoint(nal) : H264.IsSyncPoint(nal);
                     keep.Add(nal);
                 }
             }
 
             if (changed && track.Sps.Count > 0 && track.Pps.Count > 0)
             {
-                var picture = H264.ReadSps(track.Sps.Values.First());
-                track.Picture ??= picture;
-                track.Entry = track.EntryFor(H264.SampleEntry([.. track.Sps.Values], [.. track.Pps.Values], picture));
+                if (hevc)
+                {
+                    var sps = H265.ReadSps(track.Sps.Values.First());
+                    track.Picture ??= new H264Picture(sps.Width, sps.Height, 1, 1, sps.ChromaFormat, sps.LumaBitDepth, sps.ChromaBitDepth);
+                    track.Entry = track.EntryFor(H265.SampleEntry([.. track.Vps.Values], [.. track.Sps.Values], [.. track.Pps.Values], sps));
+                }
+                else
+                {
+                    var picture = H264.ReadSps(track.Sps.Values.First());
+                    track.Picture ??= picture;
+                    track.Entry = track.EntryFor(H264.SampleEntry([.. track.Sps.Values], [.. track.Pps.Values], picture));
+                }
             }
 
             if (track.Entry == 0 || keep.Count == 0)

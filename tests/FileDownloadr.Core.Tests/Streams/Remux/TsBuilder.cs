@@ -213,6 +213,77 @@ internal static class TsBuilder
     public static byte[] Segment((byte Type, int Pid, byte[] Descriptors)[] streams, IEnumerable<(int Pid, byte[] Pes)> pes) =>
         [.. Pat(), .. Pmt(streams), .. pes.SelectMany(p => Packets(p.Pid, p.Pes).SelectMany(packet => packet))];
 
+    // H.265 (HEVC), built independently of the app's reader.
+
+    public const int HevcIdr = 19;
+    public const int HevcCra = 21;
+    public const int HevcTrail = 1;
+
+    /// <summary>profile_tier_level: Main profile (1), tier 0, progressive, level 4.0 (120); sub-layers as given
+    /// (each with a profile and level, a level only, or neither).</summary>
+    private static void HevcProfileTierLevel(Bits bits, int maxSubLayersMinus1, (bool Profile, bool Level)[] subLayers)
+    {
+        bits.U(2, 0).U(1, 0).U(5, 1).U(32, 0x60000000);
+        bits.U(4, 0b1001).U(32, 0).U(11, 0).U(1, 0); // progressive and frame-only flags, 43 reserved bits and one more.
+        bits.U(8, 120);
+        for (int i = 0; i < maxSubLayersMinus1; i++)
+            bits.U(1, subLayers[i].Profile ? 1 : 0).U(1, subLayers[i].Level ? 1 : 0);
+        if (maxSubLayersMinus1 > 0)
+        {
+            for (int i = maxSubLayersMinus1; i < 8; i++)
+                bits.U(2, 0);
+        }
+
+        for (int i = 0; i < maxSubLayersMinus1; i++)
+        {
+            if (subLayers[i].Profile)
+                bits.U(2, 0).U(1, 0).U(5, 1).U(32, 0).U(4, 0b1001).U(32, 0).U(11, 0).U(1, 0);
+            if (subLayers[i].Level)
+                bits.U(8, 90 + i);
+        }
+    }
+
+    public static byte[] HevcNal(int type, byte[] body) => [(byte)(type << 1), 1, .. body];
+
+    public static byte[] HevcVps() => HevcNal(32, Escape(new Bits().U(4, 0).U(2, 3).U(6, 0).U(3, 0).U(1, 1).U(16, 0xFFFF).Rbsp()));
+
+    /// <summary>An SPS: <paramref name="width"/> by <paramref name="height"/> coded, cropped by the given amounts (in chroma units).</summary>
+    public static byte[] HevcSps(int width, int height, (int L, int R, int T, int B)? crop = null, int chroma = 1, int bitDepth = 8,
+        int maxSubLayersMinus1 = 0, (bool Profile, bool Level)[]? subLayers = null, bool nested = true, uint id = 0)
+    {
+        var bits = new Bits().U(4, 0).U(3, maxSubLayersMinus1).U(1, nested ? 1 : 0);
+        HevcProfileTierLevel(bits, maxSubLayersMinus1, subLayers ?? new (bool, bool)[8]);
+        bits.Ue(id).Ue((uint)chroma);
+        if (chroma == 3)
+            bits.U(1, 0);
+        bits.Ue((uint)width).Ue((uint)height);
+        if (crop is { } c)
+            bits.U(1, 1).Ue((uint)c.L).Ue((uint)c.R).Ue((uint)c.T).Ue((uint)c.B);
+        else
+            bits.U(1, 0);
+        bits.Ue((uint)bitDepth - 8).Ue((uint)bitDepth - 8);
+        bits.Ue(4).U(1, 1).Ue(3).Ue(0).Ue(0); // POC bits, ordering info for one sub-layer: the rest isn't read.
+        return HevcNal(33, Escape(bits.Rbsp()));
+    }
+
+    public static byte[] HevcPps(uint id = 0, uint spsId = 0) => HevcNal(34, Escape(new Bits().Ue(id).Ue(spsId).U(4, 0).Ue(0).Ue(0).Se(0).U(4, 0).Rbsp()));
+
+    public static byte[] HevcAud => HevcNal(35, [0x50]);
+
+    public static byte[] HevcSei => HevcNal(39, [0x05, 0x02, 0x11, 0x22, 0x80]);
+
+    public static byte[] HevcSlice(int type, int length, int seed)
+    {
+        byte[] body = TestData.RandomBytes(length, seed);
+        for (int i = 0; i < body.Length; i++)
+            body[i] = (byte)(body[i] | 1);
+        return HevcNal(type, body);
+    }
+
+    public static readonly (byte, int, byte[])[] HevcAndAac = [(0x24, VideoPid, []), (0x0F, AudioPid, [])];
+
+    public static readonly (byte, int, byte[])[] HevcOnly = [(0x24, VideoPid, [])];
+
     public static readonly (byte, int, byte[])[] H264AndAac = [(0x1B, VideoPid, []), (0x0F, AudioPid, [])];
 
     public static readonly (byte, int, byte[])[] H264Only = [(0x1B, VideoPid, [])];

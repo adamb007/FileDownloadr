@@ -94,6 +94,30 @@ public sealed class StreamQueueTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AHevcStreamLink_IsSavedAsOneMp4_WithAnHvc1Entry()
+    {
+        _server.Add("/hevc/master.m3u8", SampleStream.Master((360, 800_000, SampleStream.HevcAac)));
+        SampleStream.Serve(_server, "/hevc/360p/", 3, hevc: true);
+
+        var added = await AddAsync("/hevc/master.m3u8");
+
+        Assert.Equal("hevc.mp4", added.FileName);
+        var done = await FinishedAsync(added.Id);
+        var mp4 = ReadMp4(done.FinalPath!);
+        Assert.Equal((3 * SampleStream.FramesPerSegment, 3 * SampleStream.AudioFramesPerSegment), Samples(mp4));
+        var video = mp4.Tracks.Single(t => t.Handler == "vide");
+        Assert.Equal(["hvc1"], video.EntryTypes);
+        Assert.Contains("hvcC"u8.ToArray(), Enumerable.Range(0, video.Entries[0].Length - 4).Select(i => video.Entries[0][i..(i + 4)]), new BytesComparer());
+    }
+
+    private sealed class BytesComparer : IEqualityComparer<byte[]>
+    {
+        public bool Equals(byte[]? x, byte[]? y) => x.AsSpan().SequenceEqual(y);
+
+        public int GetHashCode(byte[] obj) => obj.Length;
+    }
+
+    [Fact]
     public async Task AStreamLink_IsSavedAsOneMp4_InTheBestQuality()
     {
         _server.Add("/show/master.m3u8", SampleStream.Master((360, 800_000, SampleStream.H264Aac), (1080, 5_000_000, SampleStream.H264Aac)));
