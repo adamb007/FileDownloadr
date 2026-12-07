@@ -144,8 +144,9 @@ internal sealed class StreamRun
     {
         if (_stream.Output != StreamOutput.Original)
         {
-            await StreamRemuxer.RemuxAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
+            var container = await StreamRemuxer.RemuxAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            UseExtension(container.FileExtension());
             return FinishedFiles.MoveIntoPlace(_state);
         }
 

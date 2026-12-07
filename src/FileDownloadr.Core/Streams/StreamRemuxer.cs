@@ -1,4 +1,5 @@
 using FileDownloadr.Core.Streams.Hls;
+using FileDownloadr.Core.Streams.Matroska;
 using FileDownloadr.Core.Streams.Mp4;
 using FileDownloadr.Core.Streams.Protection;
 using FileDownloadr.Core.Streams.Ts;
@@ -7,17 +8,21 @@ namespace FileDownloadr.Core.Streams;
 
 /// <summary>
 /// Joins a downloaded stream's segments into one file, remuxing only: every frame is copied as it is, never
-/// re-encoded (CLAUDE.md, rule 2). Separate audio and video become one file. Every init and media segment passes the
-/// content-protection check again as it is read (rule 1, defence in depth).
+/// re-encoded (CLAUDE.md, rule 2). Separate audio and video become one file, whose container follows the codecs: MP4
+/// when they all fit it, WebM for VP8 / VP9 / AV1 with Opus / Vorbis, MKV for any other mix. Every init and media
+/// segment passes the content-protection check again as it is read (rule 1, defence in depth).
 /// </summary>
 public static class StreamRemuxer
 {
     private static readonly string[] Mp4Codecs =
         ["avc1", "avc3", "hvc1", "hev1", "dvh1", "dvhe", "dva1", "dvav", "av01", "mp4a", "ac-3", "ec-3", ".mp3"];
 
+    /// <summary>Codecs (as playlists name them) whose description only an MP4 file can hold: Dolby Vision.</summary>
+    private static readonly string[] Mp4Only = ["dvh1", "dvhe", "dva1", "dvav"];
+
     /// <summary>
-    /// Writes the stream to <paramref name="outputPath"/> and returns the kind of file written. Fragmented MP4 (CMAF),
-    /// MPEG-TS and packed audio segments with MP4 codecs are supported so far; anything else throws
+    /// Writes the stream to <paramref name="outputPath"/> and returns the kind of file written, chosen from the codecs
+    /// actually read. Fragmented MP4 (CMAF), MPEG-TS, packed audio and WebM segments are supported; anything else throws
     /// <see cref="StreamFormatException"/>. MPEG-TS needs a temporary file beside the output, about the size of the media.
     /// </summary>
     public static Task<StreamContainer> RemuxAsync(
@@ -29,7 +34,7 @@ public static class StreamRemuxer
 
     /// <summary>
     /// Throws <see cref="StreamFormatException"/> straight away, before anything is downloaded, when the playlist's
-    /// codecs already show that the stream can't be saved yet (it needs WebM or MKV).
+    /// codecs already show that the stream can't be saved.
     /// </summary>
     public static void EnsureCanSave(HlsStreamPlan plan)
     {
@@ -45,14 +50,24 @@ public static class StreamRemuxer
     public static void EnsureCanSave(StreamContainer container, IReadOnlyList<string> codecs)
     {
         ArgumentNullException.ThrowIfNull(codecs);
-        if (container != StreamContainer.Mp4)
+        if (!CanSave(container, codecs))
         {
-            string listed = codecs.Count > 0 ? $" ({string.Join(", ", codecs)})" : "";
-            throw new StreamFormatException($"its codecs{listed} need {(container == StreamContainer.WebM ? "WebM" : "MKV")}, which can't be written yet");
+            throw new StreamFormatException(
+                $"its codecs ({string.Join(", ", codecs)}) need {(container == StreamContainer.WebM ? "a WebM" : "an MKV")} file, which can't hold Dolby Vision");
         }
     }
 
-    /// <param name="alwaysLarge">Write 64-bit offsets even for a small file (for tests).</param>
+    /// <summary>
+    /// Whether a stream that needs <paramref name="container"/> for its <paramref name="codecs"/> can be saved, as far
+    /// as its playlist or manifest shows: everything can, except Dolby Vision outside MP4.
+    /// </summary>
+    public static bool CanSave(StreamContainer container, IReadOnlyList<string> codecs)
+    {
+        ArgumentNullException.ThrowIfNull(codecs);
+        return container == StreamContainer.Mp4 || !codecs.Any(codec => Mp4Only.Contains(StreamCodecs.Family(codec)));
+    }
+
+    /// <param name="alwaysLarge">Write 64-bit offsets (MP4), or 8-byte element sizes (WebM, MKV), even for a small file (for tests).</param>
     internal static async Task<StreamContainer> RemuxAsync(
         SavedStream download, string outputPath, IProgress<double>? progress, bool alwaysLarge, CancellationToken cancellationToken)
     {
@@ -63,15 +78,20 @@ public static class StreamRemuxer
             // Reading the segments is the first half of the work, writing the file the second.
             var reading = progress is null ? null : new Scaled(progress, 0, 0.5);
             var (movieTimescale, tracks, sources) = await ReadAsync(download, samplesPath, reading, cancellationToken).ConfigureAwait(false);
-
-            var unsupported = tracks.SelectMany(t => t.SampleEntries).Select(Mp4Writer.EntryType)
-                .Where(codec => !Mp4Codecs.Contains(codec)).Distinct().ToList();
-            if (unsupported.Count > 0)
-                throw new StreamFormatException($"its codecs ({string.Join(", ", unsupported)}) need WebM or MKV, which can't be written yet");
-
             var writing = progress is null ? null : new Scaled(progress, 0.5, 0.5);
-            await Mp4Writer.WriteAsync(outputPath, movieTimescale, tracks, sources, writing, cancellationToken, alwaysLarge).ConfigureAwait(false);
-            return StreamContainer.Mp4;
+
+            var mp4Tracks = tracks.Select(t => t.Output).OfType<Mp4OutputTrack>().ToList();
+            if (mp4Tracks.Count == tracks.Count && mp4Tracks.SelectMany(t => t.SampleEntries).All(e => Mp4Codecs.Contains(Mp4Writer.EntryType(e))))
+            {
+                await Mp4Writer.WriteAsync(outputPath, movieTimescale, mp4Tracks, sources, writing, cancellationToken, alwaysLarge).ConfigureAwait(false);
+                return StreamContainer.Mp4;
+            }
+
+            // A track from WebM never goes in an MP4 (its description would need converting): WebM, or else MKV.
+            var matroska = tracks.Select(t => t.Matroska ?? MatroskaCodecs.FromMp4Track(t.Output!, movieTimescale)).ToList();
+            bool webm = matroska.All(t => !t.MatroskaOnly && MatroskaCodecs.IsWebM(t.Family));
+            await MatroskaWriter.WriteAsync(outputPath, webm, matroska, sources, writing, cancellationToken, alwaysLarge).ConfigureAwait(false);
+            return webm ? StreamContainer.WebM : StreamContainer.Mkv;
         }
         catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
         {
@@ -95,9 +115,14 @@ public static class StreamRemuxer
         public void Report(double value) => inner.Report(start + share * Math.Clamp(value, 0, 1));
     }
 
-    /// <summary>A track read and ready to write: where it starts on the stream's timeline (seconds) and the edit list
-    /// it came with (media times in <paramref name="SourceTimescale"/>, durations in <paramref name="SourceMovieTimescale"/>).</summary>
-    private sealed record ReadTrack(Mp4OutputTrack Output, double Start, IReadOnlyList<Mp4Edit> SourceEdits, uint SourceMovieTimescale, uint SourceTimescale);
+    /// <summary>A track read and ready to write: where it starts on the stream's timeline (seconds) and, from MP4, the
+    /// edit list it came with (media times in <paramref name="SourceTimescale"/>, durations in
+    /// <paramref name="SourceMovieTimescale"/>). Read from WebM, it is <paramref name="Matroska"/> instead.</summary>
+    private sealed record ReadTrack(
+        Mp4OutputTrack? Output, double Start, IReadOnlyList<Mp4Edit> SourceEdits, uint SourceMovieTimescale, uint SourceTimescale)
+    {
+        public MatroskaTrack? Matroska { get; init; }
+    }
 
     /// <summary>One output track as it is built from fragmented MP4: the source tracks feeding it and where the first sample starts.</summary>
     private sealed class TrackBuilder(Mp4OutputTrack output, Mp4SourceTrack first)
@@ -148,10 +173,11 @@ public static class StreamRemuxer
         }
     }
 
-    private static async Task<(uint MovieTimescale, List<Mp4OutputTrack> Tracks, List<string> Sources)> ReadAsync(
+    private static async Task<(uint MovieTimescale, List<ReadTrack> Tracks, List<string> Sources)> ReadAsync(
         SavedStream download, string samplesPath, IProgress<double>? progress, CancellationToken ct)
     {
         var inits = new Dictionary<string, (uint MovieTimescale, List<Mp4SourceTrack> Tracks)>(StringComparer.Ordinal);
+        var webmInits = new Dictionary<string, WebMHeader>(StringComparer.Ordinal);
         var builders = new Dictionary<(StreamTrackKind, string Handler, int Ordinal), TrackBuilder>();
         var read = new List<ReadTrack>();
         var sources = new List<string>();
@@ -166,38 +192,50 @@ public static class StreamRemuxer
             {
                 var order = new List<TrackBuilder>();
                 TsReader? ts = null;
-                bool? fragmented = null;
+                WebMInput? webm = null;
+                string? format = null;
                 foreach (var segment in saved.Segments)
                 {
-                    bool isFragmented = segment.InitPath is not null;
-                    if (fragmented is { } f && f != isFragmented)
-                        throw new StreamFormatException("a track mixes fragmented MP4 and MPEG-TS segments");
-                    fragmented = isFragmented;
+                    WebMHeader? webmInit = null;
+                    if (segment.InitPath is { } initPath)
+                        webmInit = await LoadInitAsync(initPath, inits, webmInits, ct).ConfigureAwait(false);
 
-                    if (isFragmented)
+                    if (segment.InitPath is not null && webmInit is null)
                     {
+                        SameFormat(ref format, "fragmented MP4");
                         movieTimescale = await ReadFragmentAsync(saved.Kind, segment, inits, builders, order, sources, movieTimescale, ct).ConfigureAwait(false);
                     }
                     else
                     {
                         byte[] data = await File.ReadAllBytesAsync(segment.Path, ct).ConfigureAwait(false);
                         ContentProtection.EnsureAllowed(ContentProtection.CheckSegment(data));
-                        if (samples is null)
+                        if (webmInit is not null || WebMReader.IsWebM(data))
                         {
-                            samples = new FileStream(samplesPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
-                            samplesSource = sources.Count;
-                            sources.Add(samplesPath);
+                            SameFormat(ref format, "WebM");
+                            webm ??= new WebMInput();
+                            webm.Add(webmInit, data, sources.Count, segment.Discontinuity);
+                            sources.Add(segment.Path);
                         }
-
-                        ts ??= new TsReader();
-                        using var buffer = new MemoryStream();
-                        if (TsProtection.LooksLikeTs(data))
-                            ts.AddTs(data, segment.Discontinuity, samples.Position, buffer);
-                        else if (PackedAudio.LooksLikePackedAudio(data))
-                            ts.AddPackedAudio(data, segment.Discontinuity, samples.Position, buffer);
                         else
-                            throw new StreamFormatException("a segment is in a format that can't be saved yet");
-                        await samples.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), ct).ConfigureAwait(false);
+                        {
+                            SameFormat(ref format, "MPEG-TS");
+                            if (samples is null)
+                            {
+                                samples = new FileStream(samplesPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
+                                samplesSource = sources.Count;
+                                sources.Add(samplesPath);
+                            }
+
+                            ts ??= new TsReader();
+                            using var buffer = new MemoryStream();
+                            if (TsProtection.LooksLikeTs(data))
+                                ts.AddTs(data, segment.Discontinuity, samples.Position, buffer);
+                            else if (PackedAudio.LooksLikePackedAudio(data))
+                                ts.AddPackedAudio(data, segment.Discontinuity, samples.Position, buffer);
+                            else
+                                throw new StreamFormatException("a segment is in a format that can't be saved yet");
+                            await samples.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), ct).ConfigureAwait(false);
+                        }
                     }
 
                     progress?.Report(total == 0 ? 1 : (double)++done / total);
@@ -209,6 +247,9 @@ public static class StreamRemuxer
                     read.AddRange(ts.Finish(samplesSource).Select(t => new ReadTrack(t.Output, t.Start,
                         t.MediaStart > 0 ? [new Mp4Edit(0, t.MediaStart)] : [], t.Output.Timescale, t.Output.Timescale)));
                 }
+
+                if (webm is not null)
+                    read.AddRange(webm.Finish().Select(t => new ReadTrack(null, t.Start / 1e9, [], 0, 0) { Matroska = t.Track }));
             }
         }
         finally
@@ -227,16 +268,58 @@ public static class StreamRemuxer
         bool firstAudio = true;
         foreach (var track in read)
         {
-            track.Output.Edits = Edits(track, track.Start - earliest, movieTimescale);
-            if (track.Output.Handler == "soun")
+            if (track.Matroska is { } matroska)
             {
-                track.Output.AlternateGroup = 1;
-                track.Output.Enabled = firstAudio;
+                matroska.Delay = -(long)Math.Round(earliest * 1e9);
+                continue;
+            }
+
+            var output = track.Output!;
+            output.Edits = Edits(track, track.Start - earliest, movieTimescale);
+            if (output.Handler == "soun")
+            {
+                output.AlternateGroup = 1;
+                output.Enabled = firstAudio;
                 firstAudio = false;
             }
         }
 
-        return (movieTimescale, [.. read.Select(t => t.Output)], sources);
+        return (movieTimescale, read, sources);
+    }
+
+    private static void SameFormat(ref string? format, string next)
+    {
+        if (format is not null && format != next)
+            throw new StreamFormatException($"a track mixes {format} and {next} segments");
+        format = next;
+    }
+
+    /// <summary>
+    /// Reads an init segment the first time it is needed, checking it for protection first: fragmented MP4 (kept in
+    /// <paramref name="inits"/>, returning null) or WebM (returned, and kept in <paramref name="webmInits"/>).
+    /// </summary>
+    private static async Task<WebMHeader?> LoadInitAsync(
+        string path,
+        Dictionary<string, (uint MovieTimescale, List<Mp4SourceTrack> Tracks)> inits,
+        Dictionary<string, WebMHeader> webmInits,
+        CancellationToken ct)
+    {
+        if (webmInits.TryGetValue(path, out var known))
+            return known;
+        if (inits.ContainsKey(path))
+            return null;
+
+        byte[] data = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        ContentProtection.EnsureAllowed(ContentProtection.CheckSegment(data));
+        if (!WebMReader.IsWebM(data))
+        {
+            inits[path] = FragmentedMp4.ReadInit(data);
+            return null;
+        }
+
+        var header = WebMReader.Read(data, 1_000_000).Header ?? throw new StreamFormatException("a WebM init segment has no track descriptions");
+        webmInits[path] = header;
+        return header;
     }
 
     /// <summary>Reads a fragmented MP4 segment (and its init segment, the first time) into the track builders.</summary>
@@ -331,7 +414,7 @@ public static class StreamRemuxer
     /// </summary>
     private static List<Mp4Edit> Edits(ReadTrack track, double delaySeconds, uint movieTimescale)
     {
-        var output = track.Output;
+        var output = track.Output!;
         var edits = new List<Mp4Edit>();
         long delay = (long)Math.Round(delaySeconds * movieTimescale);
         if (delay > 0)

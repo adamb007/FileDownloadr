@@ -133,7 +133,8 @@ public sealed class StreamQueueTests : IAsyncLifetime
     public async Task TheQualityChosen_IsTheOneSaved_FromThoseThatCanBeSaved()
     {
         _server.Add("/show/master.m3u8", SampleStream.Master(
-            (360, 800_000, SampleStream.H264Aac), (2160, 20_000_000, "vp09.00.50.08,opus"), (1080, 5_000_000, SampleStream.H264Aac)));
+            (360, 800_000, SampleStream.H264Aac), (2160, 20_000_000, "dvh1.05.06,opus"), (1080, 5_000_000, SampleStream.H264Aac),
+            (1440, 9_000_000, "vp09.00.50.08,opus")));
         SampleStream.Serve(_server, "/show/360p/", 3);
         IReadOnlyList<StreamQuality>? offered = null;
 
@@ -144,7 +145,7 @@ public sealed class StreamQueueTests : IAsyncLifetime
         });
         var done = await FinishedAsync(added.Id);
 
-        Assert.Equal([1080, 360], offered!.Select(v => v.Height)); // Best first; the VP9 one needs WebM, which can't be written yet.
+        Assert.Equal([1440, 1080, 360], offered!.Select(v => v.Height)); // Best first; Dolby Vision with Opus can't be saved.
         Assert.Equal(360, done.Stream!.Height);
         Assert.Equal(3 * SampleStream.FramesPerSegment, Samples(ReadMp4(done.FinalPath!)).Video);
         Assert.DoesNotContain("/show/1080p/index.m3u8", _server.Requested);
@@ -206,15 +207,88 @@ public sealed class StreamQueueTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AStreamThatNeedsWebM_IsRefusedWhenAdded()
+    public async Task AVp9AndOpusQuality_IsOffered_AndSavedAsWebM()
     {
-        _server.Add("/vp9/master.m3u8", SampleStream.Master((1080, 5_000_000, "vp09.00.40.08,opus")));
+        _server.Add("/show/master.m3u8", SampleStream.Master((1080, 5_000_000, SampleStream.H264Aac), (2160, 20_000_000, "vp09.00.50.08,opus")));
+        ServeVp9(_server, "/show/2160p/", 3);
+        IReadOnlyList<StreamQuality>? offered = null;
 
-        var refused = await Assert.ThrowsAsync<StreamFormatException>(() => AddAsync("/vp9/master.m3u8"));
+        var added = await AddAsync("/show/master.m3u8", choose: (variants, _) =>
+        {
+            offered = variants;
+            return Task.FromResult(variants[0]);
+        });
 
-        Assert.Contains("WebM", refused.Message);
+        Assert.Equal([2160, 1080], offered!.Select(v => v.Height));
+        Assert.Equal("show.webm", added.FileName);
+        var done = await FinishedAsync(added.Id);
+
+        string path = Path.Combine(Downloads, "show.webm");
+        Assert.Equal(path, done.FinalPath);
+        var webm = MatroskaInspector.Read(await File.ReadAllBytesAsync(path));
+        Assert.Equal("webm", webm.DocType);
+        Assert.Equal(["V_VP9", "A_OPUS"], webm.Tracks.Select(t => t.CodecId));
+        Assert.Equal((3 * Vp9FramesPerSegment, 3 * OpusFramesPerSegment), (webm.BlocksOf(1).Count, webm.BlocksOf(2).Count));
+        Assert.Equal(path, Assert.Single(await _database.History.LoadAsync()).FinalPath);
+        Assert.Empty(Directory.GetFiles(Temp, "*", SearchOption.AllDirectories));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // The user agreed to replace play.mp4, not play.webm.
+    public async Task AStreamWhoseCodecsTheListDidntGive_IsNamedForTheFileWritten(bool replace)
+    {
+        ServeVp9(_server, "/watch/", 2);
+        Directory.CreateDirectory(Downloads);
+        await File.WriteAllTextAsync(Path.Combine(Downloads, "watch.mp4"), "already here");
+        await File.WriteAllTextAsync(Path.Combine(Downloads, "watch.webm"), "also here");
+
+        var added = await Manager.AddAsync(new DownloadRequest
+        {
+            Url = FakeStreamServer.Url("/watch/index.m3u8"),
+            DestinationDirectory = Downloads,
+            WhenFileExists = (_, _) => Task.FromResult(replace ? FileExistsAction.Replace : FileExistsAction.Rename),
+        });
+        Assert.Equal("watch.mp4", added.FileName); // A media playlist doesn't say: MP4 is the usual case.
+        var done = await FinishedAsync(added.Id);
+
+        Assert.Equal(Path.Combine(Downloads, "watch (1).webm"), done.FinalPath);
+        Assert.Equal("webm", MatroskaInspector.Read(await File.ReadAllBytesAsync(done.FinalPath!)).DocType);
+        Assert.Equal("already here", await File.ReadAllTextAsync(Path.Combine(Downloads, "watch.mp4")));
+        Assert.Equal("also here", await File.ReadAllTextAsync(Path.Combine(Downloads, "watch.webm")));
+    }
+
+    [Fact]
+    public async Task AStreamThatCantBeSaved_IsRefusedWhenAdded()
+    {
+        _server.Add("/dv/master.m3u8", SampleStream.Master((1080, 5_000_000, "dvh1.05.06,opus")));
+
+        var refused = await Assert.ThrowsAsync<StreamFormatException>(() => AddAsync("/dv/master.m3u8"));
+
+        Assert.Contains("Dolby Vision", refused.Message);
         Assert.Empty(Manager.Downloads);
-        Assert.DoesNotContain("/vp9/1080p/index.m3u8", _server.Requested);
+        Assert.DoesNotContain("/dv/1080p/index.m3u8", _server.Requested);
+    }
+
+    private const int Vp9FramesPerSegment = 5;
+    private const int OpusFramesPerSegment = 10;
+
+    /// <summary>Serves a VP9 and Opus stream in fragmented MP4 (index.m3u8, init.mp4 and {n}.m4s), 0.2 seconds a segment.</summary>
+    private static void ServeVp9(FakeStreamServer server, string folder, int count)
+    {
+        server.Add(folder + "init.mp4", Fmp4Builder.Init(1000,
+            new Fmp4Builder.Track(1, "vide", 90000, CodecEntries.Vp9()),
+            new Fmp4Builder.Track(2, "soun", 48000, CodecEntries.Opus()) { Edits = [(0, 312)] }));
+        var playlist = new System.Text.StringBuilder("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI=\"init.mp4\"\n");
+        for (int n = 0; n < count; n++)
+        {
+            server.Add($"{folder}{n}.m4s", Fmp4Builder.Segment(
+                new Fmp4Builder.Fragment(1, (ulong)(n * Vp9FramesPerSegment * 3600), Fmp4Builder.Samples(Vp9FramesPerSegment, 200, 3600, seed: n, everyFrameSync: false)),
+                new Fmp4Builder.Fragment(2, (ulong)(n * OpusFramesPerSegment * 960), Fmp4Builder.Samples(OpusFramesPerSegment, 40, 960, seed: 100 + n))));
+            playlist.Append($"#EXTINF:0.2,\n{n}.m4s\n");
+        }
+
+        server.Add(folder + "index.m3u8", playlist.Append("#EXT-X-ENDLIST\n").ToString());
     }
 
     [Fact]

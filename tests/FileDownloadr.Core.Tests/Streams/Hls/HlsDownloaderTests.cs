@@ -474,7 +474,7 @@ public sealed class HlsDownloaderTests : IDisposable
     {
         _server.Add("/one/master.m3u8", """
             #EXTM3U
-            #EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,CODECS="vp09.00.50.08,opus"
+            #EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,CODECS="dvh1.05.06,opus"
             4k/index.m3u8
             #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"
             360p/index.m3u8
@@ -487,9 +487,26 @@ public sealed class HlsDownloaderTests : IDisposable
             return Task.FromResult(variants[0]);
         });
 
-        Assert.Equal(0, asked); // Only one can be saved.
+        Assert.Equal(0, asked); // Only one can be saved: Dolby Vision would need an MKV file, for the Opus audio.
         Assert.Equal(FakeStreamServer.Url("/one/360p/index.m3u8"), plan.Playlist);
         Assert.Equal(StreamContainer.Mp4, plan.Container);
+        _server.Add("/vp9/master.m3u8", """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,CODECS="vp09.00.50.08,opus"
+            4k/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"
+            360p/index.m3u8
+            """);
+        IReadOnlyList<StreamQuality>? offered = null;
+
+        var webm = await Downloader().PlanAsync(FakeStreamServer.Url("/vp9/master.m3u8"), (variants, _) =>
+        {
+            offered = variants;
+            return Task.FromResult(variants[0]);
+        });
+
+        Assert.Equal([2160, 360], offered!.Select(v => v.Height)); // WebM can be written too.
+        Assert.Equal((FakeStreamServer.Url("/vp9/4k/index.m3u8"), StreamContainer.WebM), (webm.Playlist, webm.Container));
         _server.Add("/two/master.m3u8", """
             #EXTM3U
             #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="avc1.4d401f,mp4a.40.2"

@@ -56,3 +56,22 @@ public static class StreamCodecs
             ? []
             : [.. codecs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
 }
+
+/// <summary>How a stream's file is named and described for each container.</summary>
+public static class StreamContainers
+{
+    /// <summary>".mp4", ".webm" or ".mkv".</summary>
+    public static string FileExtension(this StreamContainer container) => container switch
+    {
+        StreamContainer.WebM => ".webm",
+        StreamContainer.Mkv => ".mkv",
+        _ => ".mp4",
+    };
+
+    public static string ContentType(this StreamContainer container) => container switch
+    {
+        StreamContainer.WebM => "video/webm",
+        StreamContainer.Mkv => "video/x-matroska",
+        _ => "video/mp4",
+    };
+}

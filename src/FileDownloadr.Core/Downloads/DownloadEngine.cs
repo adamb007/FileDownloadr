@@ -44,7 +44,8 @@ public sealed class DownloadEngine
     /// Checks the link and saves a new download. A file is checked on the server (size, name, resuming) and split into
     /// segments. A stream (an HLS playlist: a <c>.m3u8</c> link, or one the server says is a playlist) has its playlist
     /// read and checked for protection, its quality chosen (see <see cref="DownloadRequest.ChooseStreamQuality"/>) and is
-    /// saved as an <c>.mp4</c>; one that is protected, or can't be saved, is refused here, before anything is downloaded.
+    /// named for the container its codecs need (<c>.mp4</c>, <c>.webm</c> or <c>.mkv</c>); one that is protected, or can't be
+    /// saved, is refused here, before anything is downloaded.
     /// </summary>
     public async Task<DownloadState> CreateAsync(DownloadRequest request, CancellationToken cancellationToken = default)
     {
@@ -77,7 +78,7 @@ public sealed class DownloadEngine
         var downloader = new HlsDownloader(this, headers, request.MaxConnections);
         var plan = await downloader.PlanAsync(request.Url, request.ChooseStreamQuality, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        string extension = ".mp4";
+        string extension = plan.Container.FileExtension();
         if (request.StreamOutput == StreamOutput.Original)
             extension = await downloader.OriginalExtensionAsync(plan, cancellationToken).ConfigureAwait(false);
         else

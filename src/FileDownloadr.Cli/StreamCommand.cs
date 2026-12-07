@@ -80,7 +80,7 @@ internal static class StreamCommand
             else
             {
                 var container = await StreamRemuxer.RemuxAsync(download, partial, cancellationToken: pause.Token);
-                extension = container switch { StreamContainer.WebM => ".webm", StreamContainer.Mkv => ".mkv", _ => ".mp4" };
+                extension = container.FileExtension();
             }
 
             string name = FileNameResolver.ForStream(url, options.FileName, extension);

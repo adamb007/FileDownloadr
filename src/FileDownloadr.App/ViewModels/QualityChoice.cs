@@ -37,6 +37,8 @@ public sealed record QualityChoice(string Label, StreamQuality Variant)
             "hvc1" or "hev1" => "HEVC",
             "dvh1" or "dvhe" or "dva1" or "dvav" => "Dolby Vision",
             "av01" => "AV1",
+            "vp09" or "vp9" => "VP9",
+            "vp08" or "vp8" => "VP8",
             null => null,
             var other => other,
         };
