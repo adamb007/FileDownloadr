@@ -77,8 +77,8 @@ public sealed class HlsDownloader
     }
 
     /// <summary>
-    /// The quality to download. Only qualities that can be saved are offered (those needing WebM or MKV can't be yet);
-    /// when there are none, the best is planned anyway, so <see cref="StreamRemuxer.EnsureCanSave"/> can say why.
+    /// The quality to download. Only qualities that can be saved are offered (as MP4, WebM or MKV, as their codecs need);
+    /// when there are none, the best is planned anyway, so <see cref="StreamRemuxer.EnsureCanSave(HlsStreamPlan)"/> can say why.
     /// </summary>
     private static async Task<HlsSelection> SelectAsync(
         HlsMasterPlaylist master,
@@ -87,7 +87,7 @@ public sealed class HlsDownloader
         int? maxHeight,
         CancellationToken ct)
     {
-        var saveable = HlsVariantSelector.Rank(master).Where(v => StreamCodecs.ContainerFor(v.Codecs) == StreamContainer.Mp4).ToList();
+        var saveable = HlsVariantSelector.Rank(master).Where(v => StreamRemuxer.CanSave(StreamCodecs.ContainerFor(v.Codecs), v.Codecs)).ToList();
         if (saveable.Count == 0)
             return HlsVariantSelector.Choose(master, language, maxHeight);
         if (choose is null || saveable.Count == 1)

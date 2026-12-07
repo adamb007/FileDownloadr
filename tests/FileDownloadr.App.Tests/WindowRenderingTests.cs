@@ -226,7 +226,7 @@ public class WindowRenderingTests
         Assert.Contains("Quality", texts);
         Assert.Contains(add.Qualities[0].Label, texts); // The best, chosen to start with.
         Assert.StartsWith("1080p", add.Qualities[0].Label, StringComparison.Ordinal);
-        Assert.Contains("This link is a video stream. Choose the quality, then click Add to save it as an MP4 file.", texts);
+        Assert.Contains("This link is a video stream. Choose the quality, then click Add to save it.", texts);
         Assert.DoesNotContain("Checking the link…", texts);
         Assert.False(window.FindControl<TextBox>("UrlBox")!.IsEnabled);
         Assert.True(window.FindControl<ComboBox>("QualityBox")!.IsFocused);
@@ -261,7 +261,7 @@ public class WindowRenderingTests
         Assert.Contains("Recording", texts);
         Assert.Contains("Joining", texts);
         Assert.Contains("Recording live (720p). Stop recording to save it.", texts);
-        Assert.Contains("Joining the pieces into one MP4 file", texts);
+        Assert.Contains("Joining the pieces into one file", texts);
         Assert.Contains("Stream · 1080p · media.example.com", texts);
         Assert.Contains($"{Services.Format.Bytes(62 * 1024 * 1024)} of ~{Services.Format.Bytes(169 * 1024 * 1024)}", texts);
         Assert.Contains("Stop recording", texts); // On the toolbar, for the selected recording.

@@ -40,7 +40,7 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
                 <TextBlock Classes="secondary" TextWrapping="Wrap"
-                           Text="This link is a video stream. Choose the quality, then click Add to save it as an MP4 file." />
+                           Text="This link is a video stream. Choose the quality, then click Add to save it." />
             </StackPanel>
 
             <StackPanel Spacing="6">

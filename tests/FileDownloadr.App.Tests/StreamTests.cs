@@ -162,6 +162,7 @@ public class StreamTests
         var labels = QualityChoice.For(
         [
             Variant(2160, 16_000_000, "hvc1.2.4.L153.B0,mp4a.40.2"),
+            Variant(2160, 18_000_000, "vp09.02.51.10,opus"),
             Variant(1080, 6_000_000, "avc1.640028,mp4a.40.2", fps: 59.94),
             Variant(1080, 6_000_000, "avc1.640028,ec-3", fps: 59.94), // The same picture with other audio: listed once.
             Variant(720, 2_400_000, "avc1.4d401f,mp4a.40.2"),
@@ -169,9 +170,12 @@ public class StreamTests
         ]).Select(q => q.Label);
 
         Assert.Equal(
-            ["2160p · 16.0 Mbit/s · HEVC", "1080p60 · 6.0 Mbit/s · H.264", "720p · 2.4 Mbit/s · H.264", "Audio only · 128 kbit/s"],
+            ["2160p · 16.0 Mbit/s · HEVC", "2160p · 18.0 Mbit/s · VP9", "1080p60 · 6.0 Mbit/s · H.264", "720p · 2.4 Mbit/s · H.264",
+                "Audio only · 128 kbit/s"],
             labels);
         Assert.Equal(["720p · 2.4 Mbit/s"], QualityChoice.For([Variant(720, 2_400_000, "avc1.4d401f,mp4a.40.2")]).Select(q => q.Label));
+        Assert.Equal(["360p · 500 kbit/s · H.264", "360p · 400 kbit/s · VP8"], QualityChoice.For(
+            [Variant(360, 500_000, "avc1.42c01e,mp4a.40.2"), Variant(360, 400_000, "vp8,vorbis")]).Select(q => q.Label));
     }
 
     [Fact]
@@ -200,7 +204,7 @@ public class StreamTests
         Assert.False(row.IsLive);
 
         row.Update(item with { TotalBytes = 50 * 1024 * 1024, BytesPerSecond = 0, Stream = item.Stream with { Stage = StreamStage.Joining, JoinedFraction = 0.4 } });
-        Assert.Equal(("Joining", "Joining the pieces into one MP4 file", "50.0 MB", "40.0%", ""),
+        Assert.Equal(("Joining", "Joining the pieces into one file", "50.0 MB", "40.0%", ""),
             (row.StatusText, row.Detail, row.SizeText, row.PercentText, row.SpeedText));
 
         row.Update(item with { Status = DownloadStatus.Paused, TotalBytes = null, Stream = new Core.Queue.StreamDetails { Height = 720, FrameRate = 50, IsLive = true } });

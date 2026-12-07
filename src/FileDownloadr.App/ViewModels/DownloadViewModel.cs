@@ -165,7 +165,7 @@ public sealed class DownloadViewModel : ObservableObject
         string withQuality = quality is null ? "" : $" ({quality})";
         return (Item.Status, stream) switch
         {
-            (DownloadStatus.Downloading, { Stage: StreamStage.Joining }) => "Joining the pieces into one MP4 file",
+            (DownloadStatus.Downloading, { Stage: StreamStage.Joining }) => "Joining the pieces into one file",
             (DownloadStatus.Downloading, { RecordingStopped: true }) => "Stopping the recording, to save what has been recorded",
             (DownloadStatus.Downloading, { Stage: StreamStage.Recording }) => $"Recording live{withQuality}. Stop recording to save it.",
             (DownloadStatus.Paused, { IsLive: true, RecordingStopped: true }) => "Recording stopped. Resume to save what was recorded.",

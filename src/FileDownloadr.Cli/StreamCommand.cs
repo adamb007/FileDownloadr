@@ -69,8 +69,7 @@ internal static class StreamCommand
             Console.WriteLine("Joining the segments...");
             string partial = Path.Combine(work, "output.part");
             var container = await StreamRemuxer.RemuxAsync(download, partial, cancellationToken: pause.Token);
-            string extension = container switch { StreamContainer.WebM => ".webm", StreamContainer.Mkv => ".mkv", _ => ".mp4" };
-            string name = FileNameResolver.ForStream(url, options.FileName, extension);
+            string name = FileNameResolver.ForStream(url, options.FileName, container.FileExtension());
 
             Directory.CreateDirectory(outputDirectory);
             string path = FilePaths.GetAvailablePath(outputDirectory, name);

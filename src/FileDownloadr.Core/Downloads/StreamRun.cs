@@ -73,9 +73,11 @@ internal sealed class StreamRun
 
             ReportNow();
             await SaveAsync().ConfigureAwait(false); // A pause while joining needs nothing fetched again.
-            await StreamRemuxer.RemuxAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
+            var container = await StreamRemuxer.RemuxAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
+            lock (_gate)
+                NameFor(_state, container);
             string path = FinishedFiles.MoveIntoPlace(_state);
             long size = new FileInfo(path).Length;
             lock (_gate)
@@ -137,6 +139,21 @@ internal sealed class StreamRun
         lock (_gate)
             _stream.StopRecording |= stop.IsCancellationRequested;
         return result;
+    }
+
+    /// <summary>
+    /// Gives the file the extension of the container written, when its codecs turned out to need another than planned
+    /// (a playlist that doesn't list them). A file the user agreed to replace had the planned name, so none is replaced:
+    /// a name already taken gets a number instead.
+    /// </summary>
+    private static void NameFor(DownloadState state, StreamContainer container)
+    {
+        string extension = container.FileExtension();
+        if (Path.GetExtension(state.FileName).Equals(extension, StringComparison.OrdinalIgnoreCase))
+            return;
+        state.FileName = Path.ChangeExtension(state.FileName, extension);
+        state.ContentType = container.ContentType();
+        state.ReplaceExisting = false;
     }
 
     /// <summary>Bytes of the pieces already in the work folder.</summary>
