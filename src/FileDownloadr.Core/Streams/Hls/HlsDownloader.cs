@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using FileDownloadr.Core.Downloads;
+using FileDownloadr.Core.Streams.Subtitles;
 
 namespace FileDownloadr.Core.Streams.Hls;
 
@@ -67,7 +68,7 @@ public sealed class HlsDownloader
                 {
                     Playlist = selection.Variant.Uri,
                     AudioPlaylist = selection.Audio?.Uri,
-                    Subtitles = selection.Subtitles,
+                    Subtitles = [.. selection.Subtitles.Select(SubtitleTrack)],
                     Variant = selection.Variant,
                     Container = selection.Container,
                 };
@@ -100,6 +101,16 @@ public sealed class HlsDownloader
             throw new ArgumentException("The quality chosen isn't one of those offered.", nameof(choose));
         return HlsVariantSelector.Select(master, saveable[index], language);
     }
+
+    /// <summary>A subtitle rendition as it is kept in the plan.</summary>
+    private static StreamSubtitleTrack SubtitleTrack(HlsRendition rendition) => new()
+    {
+        Language = rendition.Language,
+        Name = rendition.Name,
+        IsForced = rendition.IsForced,
+        IsForHearingImpaired = rendition.Characteristics?.Contains("public.accessibility.describes-music-and-sound", StringComparison.Ordinal) == true,
+        Playlist = rendition.Uri,
+    };
 
     /// <summary>A variant as the user is asked to choose it.</summary>
     internal static StreamQuality QualityOf(HlsVariant variant) => new()
@@ -173,15 +184,36 @@ public sealed class HlsDownloader
             }
         }).ToList();
 
+        // Subtitles alongside: one that can't be had is left out rather than failing the download, unless it is protected.
+        var subtitleTasks = plan.Subtitles.Where(s => s.Playlist is not null).Select(async (track, index) =>
+        {
+            try
+            {
+                string trackFolder = Path.Combine(folder, $"subtitles-{index}");
+                var (saved, _) = await DownloadTrackAsync(track.Playlist!, trackFolder, progress, stopRecording, run.Token).ConfigureAwait(false);
+                return new SavedSubtitles(track, saved);
+            }
+            catch (Exception ex) when (StreamFetcher.IsSkippable(ex, run.Token))
+            {
+                return null;
+            }
+            catch
+            {
+                await run.CancelAsync().ConfigureAwait(false);
+                throw;
+            }
+        }).ToList();
+
         try
         {
             var saved = await Task.WhenAll(tasks).ConfigureAwait(false);
-            return new SavedStream(saved, _fetcher.BytesDownloaded, live);
+            var subtitles = await Task.WhenAll(subtitleTasks).ConfigureAwait(false);
+            return new SavedStream(saved, _fetcher.BytesDownloaded, live) { Subtitles = [.. subtitles.OfType<SavedSubtitles>()] };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // Cancelled because another track failed: report that failure instead.
-            var failure = tasks.Where(t => t.IsFaulted).Select(t => t.Exception!.InnerException!)
+            var failure = tasks.Cast<Task>().Concat(subtitleTasks).Where(t => t.IsFaulted).Select(t => t.Exception!.InnerException!)
                 .FirstOrDefault(ex => ex is not OperationCanceledException);
             if (failure is not null)
                 ExceptionDispatchInfo.Throw(failure);

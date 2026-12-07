@@ -13,6 +13,7 @@ using FileDownloadr.App.Views;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
+using FileDownloadr.Core.Streams.Subtitles;
 using FileDownloadr.Core.Tests.Infrastructure;
 using FileDownloadr.Core.Tests.Streams.Remux;
 
@@ -385,6 +386,14 @@ public class WindowRenderingTests
         Click(window, window.FindControl<RadioButton>("KeepStreamFormatOption")!);
         Assert.Equal(StreamOutput.Original, settings.StreamOutput);
         Assert.Equal([false, true], streamOptions.Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
+
+        // Subtitles: not saved unless the user asks.
+        Assert.Contains("Subtitles", texts);
+        string[] subtitleOptions = ["NoSubtitlesOption", "SubtitlesAsSentOption", "SubtitlesAsSrtOption"];
+        Assert.Equal([true, false, false], subtitleOptions.Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
+        Click(window, window.FindControl<RadioButton>("SubtitlesAsSrtOption")!);
+        Assert.Equal(SubtitleOutput.Srt, settings.Subtitles);
+        Assert.Equal([false, false, true], subtitleOptions.Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
         window.FindControl<TabControl>("Pages")!.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
 

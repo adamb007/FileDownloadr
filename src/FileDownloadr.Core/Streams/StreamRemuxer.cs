@@ -110,6 +110,42 @@ public static class StreamRemuxer
         }
     }
 
+    /// <summary>
+    /// When the stream's first pieces start on its own timeline (as MPEG-TS timestamps or fragment decode times give
+    /// it): what becomes time zero in the remuxed file, and what players take as zero in the stream's own format. Read
+    /// from each track's first piece only; null when that can't be told. Subtitles are timed from it.
+    /// </summary>
+    internal static async Task<TimeSpan?> StartAsync(SavedStream download, string samplesPath, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(download);
+        var firsts = download with
+        {
+            Tracks = [.. download.Tracks.Where(t => t.Segments.Count > 0).Select(t => t with { Segments = [t.Segments[0]] })],
+        };
+        if (firsts.Tracks.Count == 0)
+            return null;
+        try
+        {
+            var (_, tracks, _) = await ReadAsync(firsts, samplesPath, null, cancellationToken).ConfigureAwait(false);
+            return TimeSpan.FromSeconds(tracks.Min(t => t.Start));
+        }
+        catch (Exception ex) when (ex is StreamFormatException or ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
+        {
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(samplesPath);
+            }
+            catch (IOException)
+            {
+                // Left in the work folder, which is deleted with it.
+            }
+        }
+    }
+
     private sealed class Scaled(IProgress<double> inner, double start, double share) : IProgress<double>
     {
         public void Report(double value) => inner.Report(start + share * Math.Clamp(value, 0, 1));

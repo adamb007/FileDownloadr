@@ -266,6 +266,46 @@ public class ContentProtectionTests
         Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment([0x80, .. TestData.RandomBytes(999)]).Status);
     }
 
+    // Text subtitles
+
+    private static byte[] SampleBytes(string path) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Streams", "Samples", path));
+
+    [Theory]
+    [InlineData("subtitles/clear.vtt")]
+    [InlineData("subtitles/imsc.ttml")]
+    public void TextSubtitles_AreClear(string sample)
+    {
+        Assert.Equal(ProtectionCheck.Clear, ContentProtection.CheckSegment(SampleBytes(sample)));
+        Assert.Equal(ProtectionCheck.Clear, ContentProtection.CheckSegment([0xEF, 0xBB, 0xBF, .. SampleBytes(sample)])); // With a byte order mark.
+    }
+
+    [Fact]
+    public void AnEmptyWebVttFile_IsClear()
+    {
+        Assert.Equal(ProtectionCheck.Clear, ContentProtection.CheckSegment("WEBVTT"u8));
+        Assert.Equal(ProtectionCheck.Clear, ContentProtection.CheckSegment("WEBVTT - empty\r\n"u8));
+    }
+
+    [Theory]
+    [InlineData("subtitles/not-webvtt.vtt")]
+    [InlineData("subtitles/not-ttml.xml")]
+    [InlineData("subtitles/damaged.ttml")]
+    public void TextThatOnlyLooksLikeSubtitles_IsUncertain(string sample) =>
+        Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment(SampleBytes(sample)).Status);
+
+    [Fact]
+    public void TtmlWithADocumentTypeDefinition_IsUncertain() =>
+        Assert.Equal(ProtectionStatus.Uncertain, ContentProtection.CheckSegment(
+            """<?xml version="1.0"?><!DOCTYPE tt [<!ENTITY a "aaaa">]><tt xmlns="http://www.w3.org/ns/ttml"><body/></tt>"""u8).Status);
+
+    [Fact]
+    public void EncryptedSubtitlesInMp4_AreProtected()
+    {
+        // WebVTT in fragmented MP4 is encrypted as "enct" with a protection scheme box, like any other track.
+        var check = ContentProtection.CheckSegment(Init(Track(VideoEntry("enct", Sinf("wvtt")))));
+        Assert.Equal(ProtectionStatus.Protected, check.Status);
+    }
+
     // MPEG-TS segments
 
     [Fact]

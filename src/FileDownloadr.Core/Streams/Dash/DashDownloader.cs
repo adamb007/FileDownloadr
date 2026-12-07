@@ -4,6 +4,7 @@ using System.Text;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Streams.Hls;
 using FileDownloadr.Core.Streams.Mp4;
+using FileDownloadr.Core.Streams.Subtitles;
 
 namespace FileDownloadr.Core.Streams.Dash;
 
@@ -37,6 +38,9 @@ public sealed record DashStreamPlan
     /// for WebM, <c>.m4a</c> for audio alone, otherwise <c>.mp4</c>. Only a guess: the pieces decide in the end.
     /// </summary>
     public string OriginalExtension { get; init; } = ".mp4";
+
+    /// <summary>Subtitle tracks (text adaptation sets) to save alongside.</summary>
+    public IReadOnlyList<StreamSubtitleTrack> Subtitles { get; init; } = [];
 }
 
 /// <summary>
@@ -106,6 +110,7 @@ public sealed class DashDownloader
             IsLive = manifest.IsDynamic,
             OriginalExtension = selection.Main.MimeType?.Contains("webm", StringComparison.OrdinalIgnoreCase) == true ? ".webm"
                 : selection.Main.HasVideo ? ".mp4" : ".m4a",
+            Subtitles = DashSelector.SubtitlesOf(selection.Period),
         };
     }
 
@@ -160,6 +165,12 @@ public sealed class DashDownloader
         var tracks = new List<Track> { new(StreamTrackKind.Main, plan.Main, Path.Combine(folder, "main")) };
         if (plan.Audio is { } audio)
             tracks.Add(new Track(StreamTrackKind.Audio, audio, Path.Combine(folder, "audio")));
+        foreach (var (subtitle, index) in plan.Subtitles.Select((s, i) => (s, i)))
+        {
+            if (subtitle.Representation is { } key)
+                tracks.Add(new Track(StreamTrackKind.Main, key, Path.Combine(folder, $"subtitles-{index}")) { Subtitle = subtitle });
+        }
+
         foreach (var track in tracks)
         {
             Directory.CreateDirectory(track.Folder);
@@ -183,10 +194,13 @@ public sealed class DashDownloader
                 clockOffset ??= await ClockOffsetAsync(manifest, ct).ConfigureAwait(false);
             var now = Clock.GetUtcNow() + (clockOffset ?? TimeSpan.Zero) - LiveMargin;
 
-            foreach (var track in tracks)
+            foreach (var track in tracks.Where(t => !t.Dropped))
             {
-                var listed = await ListAsync(manifest, track, now, ct).ConfigureAwait(false);
-                track.Fresh = [.. listed.Where(p => track.LastKey is not { } last || p.Segment.Key > last)];
+                await track.TryAsync(async () =>
+                {
+                    var listed = await ListAsync(manifest, track, now, ct).ConfigureAwait(false);
+                    track.Fresh = [.. listed.Where(p => track.LastKey is not { } last || p.Segment.Key > last)];
+                }, ct).ConfigureAwait(false);
             }
 
             // A new live recording starts near the live edge (every track from the same time), not as far back as the
@@ -203,13 +217,16 @@ public sealed class DashDownloader
             }
 
             // Init segments first (checked as they're saved), then the media pieces, several at once across the tracks.
-            foreach (var track in tracks)
+            foreach (var track in tracks.Where(t => !t.Dropped))
             {
-                foreach (var init in track.Fresh.Select(p => p.Init).OfType<DashInit>().Distinct())
-                    await SaveInitAsync(init, track.Folder, ct).ConfigureAwait(false);
+                await track.TryAsync(async () =>
+                {
+                    foreach (var init in track.Fresh.Select(p => p.Init).OfType<DashInit>().Distinct())
+                        await SaveInitAsync(init, track.Folder, ct).ConfigureAwait(false);
+                }, ct).ConfigureAwait(false);
             }
 
-            var work = tracks.SelectMany(t => t.Fresh.Select(p => (Track: t, Piece: p))).ToList();
+            var work = tracks.Where(t => !t.Dropped).SelectMany(t => t.Fresh.Select(p => (Track: t, Piece: p))).ToList();
             _fetcher.AddKnown(work.Count);
             bool live = wasLive;
             await Parallel.ForEachAsync(
@@ -218,17 +235,26 @@ public sealed class DashDownloader
                 async (item, token) =>
                 {
                     string path = StreamFetcher.SegmentPath(item.Track.Folder, item.Piece.Segment.Key);
-                    if (!File.Exists(path))
-                        await _fetcher.WithConnectionAsync(() => SavePieceAsync(item.Piece.Segment, path, token), token).ConfigureAwait(false);
+                    if (!File.Exists(path) && !item.Track.Dropped)
+                    {
+                        await item.Track.TryAsync(
+                            () => _fetcher.WithConnectionAsync(() => SavePieceAsync(item.Piece.Segment, path, token), token), token).ConfigureAwait(false);
+                    }
+
                     progress?.Report(_fetcher.PieceDone(live));
                 }).ConfigureAwait(false);
 
-            foreach (var track in tracks)
+            foreach (var track in tracks.Where(t => !t.Dropped))
                 await track.ListFreshAsync(ct).ConfigureAwait(false);
             unchanged = work.Count == 0 ? unchanged + 1 : 0;
 
             if (!manifest.IsDynamic || stopRecording.IsCancellationRequested || unchanged >= UnchangedReloadsToEnd || HasEnded(manifest, tracks))
-                return new SavedStream([.. tracks.Select(t => new SavedTrack(t.Kind, t.Saved))], _fetcher.BytesDownloaded, wasLive);
+            {
+                return new SavedStream([.. tracks.Where(t => t.Subtitle is null).Select(t => new SavedTrack(t.Kind, t.Saved))], _fetcher.BytesDownloaded, wasLive)
+                {
+                    Subtitles = [.. tracks.Where(t => t.Subtitle is not null && !t.Dropped).Select(t => new SavedSubtitles(t.Subtitle!, t.Saved))],
+                };
+            }
 
             // Live: reload after the update period, or a piece's length, whichever is sooner.
             var pieceLength = tracks[0].Saved.Count > 0 ? tracks[0].Saved[^1].Duration : TimeSpan.FromSeconds(2);
@@ -255,7 +281,7 @@ public sealed class DashDownloader
     /// </summary>
     private static bool HasEnded(DashManifest manifest, List<Track> tracks) =>
         manifest.MediaPresentationDuration is { } end
-        && tracks.All(t => t.Saved.Count > 0 && t.LastEnd is { } last && last >= end - t.Saved[^1].Duration / 2);
+        && tracks.Where(t => t.Subtitle is null).All(t => t.Saved.Count > 0 && t.LastEnd is { } last && last >= end - t.Saved[^1].Duration / 2);
 
     /// <summary>A track's pieces, in order, across every period that has its representation (or the closest).</summary>
     private async Task<List<Piece>> ListAsync(DashManifest manifest, Track track, DateTimeOffset now, CancellationToken ct)
@@ -477,6 +503,26 @@ public sealed class DashDownloader
         public StreamTrackKind Kind { get; } = kind;
 
         public DashRepresentationKey Key { get; } = key;
+
+        /// <summary>Set for a subtitle track, which is left out (<see cref="Dropped"/>) if it can't be had, rather than failing the download.</summary>
+        public StreamSubtitleTrack? Subtitle { get; init; }
+
+        public bool Dropped { get; private set; }
+
+        /// <summary>Does <paramref name="work"/> for this track; for a subtitle track, a failure that isn't protection
+        /// or stopping drops the track instead of failing the download.</summary>
+        public async Task TryAsync(Func<Task> work, CancellationToken ct)
+        {
+            try
+            {
+                await work().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (Subtitle is not null && StreamFetcher.IsSkippable(ex, ct))
+            {
+                Dropped = true;
+                Fresh = [];
+            }
+        }
 
         public string Folder { get; } = folder;
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
+using FileDownloadr.Core.Streams.Subtitles;
 using FileDownloadr.Core.Queue;
 using FileDownloadr.Core.Storage;
 
@@ -23,6 +24,9 @@ public sealed record AppSettings
 
     /// <summary>How streams are saved: remuxed into one MP4 (or WebM) file, or in their own format as they were sent.</summary>
     public StreamOutput StreamOutput { get; init; } = StreamOutput.Remux;
+
+    /// <summary>Whether a stream's subtitles are saved beside it, and how: not at all (the default), as sent, or as SubRip.</summary>
+    public SubtitleOutput Subtitles { get; init; } = SubtitleOutput.None;
 
     /// <summary>Connections for each new download.</summary>
     public int Connections { get; init; } = DownloadRequest.DefaultConnections;
@@ -60,6 +64,7 @@ public sealed record AppSettings
         SpeedLimit = Math.Max(0, SpeedLimit),
         IfFileExists = Enum.IsDefined(IfFileExists) ? IfFileExists : FileExistsPreference.Rename,
         StreamOutput = Enum.IsDefined(StreamOutput) ? StreamOutput : StreamOutput.Remux,
+        Subtitles = Enum.IsDefined(Subtitles) ? Subtitles : SubtitleOutput.None,
         Categories = Categories is null
             ? FileCategories.Defaults
             : [.. Categories.Where(c => c is not null && FileCategories.CheckFolderName(c.Folder) is null

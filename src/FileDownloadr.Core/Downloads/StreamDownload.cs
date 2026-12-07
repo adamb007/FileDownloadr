@@ -1,4 +1,5 @@
 using FileDownloadr.Core.Streams.Dash;
+using FileDownloadr.Core.Streams.Subtitles;
 
 namespace FileDownloadr.Core.Downloads;
 
@@ -48,6 +49,12 @@ public sealed class StreamDownload
     /// <summary>How the pieces are saved once downloaded: remuxed into one file (the default), or joined as they are.</summary>
     public StreamOutput Output { get; set; }
 
+    /// <summary>How subtitles are saved beside the file (by default, not at all).</summary>
+    public SubtitleOutput SubtitleOutput { get; set; }
+
+    /// <summary>The subtitle tracks to save alongside; empty unless <see cref="SubtitleOutput"/> asks for them.</summary>
+    public List<StreamSubtitleTrack> Subtitles { get; set; } = [];
+
     /// <summary>The user stopped the recording: the next run saves what has been recorded instead of recording more.</summary>
     public bool StopRecording { get; set; }
 
@@ -60,7 +67,12 @@ public sealed class StreamDownload
     /// <summary>Pieces the playlists list so far; a live stream adds more as it goes.</summary>
     public int SegmentsKnown { get; set; }
 
-    public StreamDownload Clone() => (StreamDownload)MemberwiseClone();
+    public StreamDownload Clone()
+    {
+        var copy = (StreamDownload)MemberwiseClone();
+        copy.Subtitles = [.. Subtitles];
+        return copy;
+    }
 }
 
 /// <summary>How a stream's pieces are saved once they are downloaded. Neither re-encodes anything (CLAUDE.md, rule 2).</summary>

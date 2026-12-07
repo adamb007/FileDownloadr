@@ -179,6 +179,46 @@ public static class DashSelector
             .ThenByDescending(a => a.Representation.Bandwidth)
             .Select(a => (a.Set, a.Representation));
 
+    /// <summary>
+    /// The subtitle tracks to save alongside: from each text adaptation set (a language, or forced subtitles, or
+    /// captions), the representation in WebVTT if there is one, else TTML. Image subtitles and captions carried inside the
+    /// video (CEA-608/708) aren't offered.
+    /// </summary>
+    public static IReadOnlyList<Subtitles.StreamSubtitleTrack> SubtitlesOf(DashPeriod period)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+        var tracks = new List<Subtitles.StreamSubtitleTrack>();
+        foreach (var set in SetsOf(period, DashContentType.Text))
+        {
+            var representation = set.Representations.Where(IsSavableText).OrderBy(r => IsWebVtt(r) ? 0 : 1).FirstOrDefault();
+            if (representation is null)
+                continue;
+            tracks.Add(new Subtitles.StreamSubtitleTrack
+            {
+                Language = set.Language,
+                IsForced = set.Roles.Any(role => role.Equals("forced-subtitle", StringComparison.OrdinalIgnoreCase)),
+                IsForHearingImpaired = set.Roles.Any(role => role.Equals("caption", StringComparison.OrdinalIgnoreCase)),
+                Representation = DashRepresentationKey.For(period, set, representation),
+            });
+        }
+
+        return tracks;
+    }
+
+    private static bool IsWebVtt(DashRepresentation representation) =>
+        representation.Codecs.Any(c => StreamCodecs.Family(c) == "wvtt")
+        || string.Equals(representation.MimeType, "text/vtt", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSavableText(DashRepresentation representation)
+    {
+        // TTML image profiles (im1i, im2i) are pictures, not text.
+        if (representation.Codecs.Any(c => c.Contains("im1i", StringComparison.OrdinalIgnoreCase) || c.Contains("im2i", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (representation.Codecs.Count > 0)
+            return representation.Codecs.All(c => StreamCodecs.Family(c) is "wvtt" or "stpp");
+        return representation.MimeType?.ToLowerInvariant() is "text/vtt" or "application/ttml+xml";
+    }
+
     private static bool IsMain(DashAdaptationSet set) => set.Roles.Contains("main", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>"en", "en-GB", "EN-us" and "eng" are all English.</summary>

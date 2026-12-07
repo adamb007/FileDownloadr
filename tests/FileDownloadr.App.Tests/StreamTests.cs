@@ -4,6 +4,7 @@ using FileDownloadr.App.Tests.Infrastructure;
 using FileDownloadr.App.ViewModels;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Streams;
+using FileDownloadr.Core.Streams.Subtitles;
 using FileDownloadr.Core.Tests.Infrastructure;
 using FileDownloadr.Core.Tests.Streams.Remux;
 
@@ -175,6 +176,43 @@ public class StreamTests
         Assert.Equal("news.ts", done.Name);
         byte[] expected = [.. Enumerable.Range(0, 3).SelectMany(SampleStream.Segment)];
         Assert.Equal(expected, await File.ReadAllBytesAsync(done.Item.FinalPath!, Ct));
+        await vm.ShutdownAsync();
+    }
+
+    [Fact]
+    public async Task SavingSubtitles_IsSavedInSettings_AndUsedForStreamsAddedAfter()
+    {
+        using var h = new AppHarness([]);
+        h.Engine.Streams.Add("/film/master.m3u8",
+            "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English\",LANGUAGE=\"en\",URI=\"en.m3u8\"\n" +
+            "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS=\"avc1.42c00d,mp4a.40.2\",SUBTITLES=\"s\"\n360p/index.m3u8\n");
+        SampleStream.Serve(h.Engine.Streams, "/film/360p/", 2);
+        h.Engine.Streams.Add("/film/en.m3u8", "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:0.4,\nen.vtt\n#EXT-X-ENDLIST\n");
+        h.Engine.Streams.Add("/film/en.vtt", "WEBVTT\n\n00:00:00.100 --> 00:00:00.300\nHello\n");
+        h.Dialogs.OnSettings = settings =>
+        {
+            Assert.True(settings.NoSubtitles); // Not saved unless asked.
+            settings.SubtitlesAsSent = true;
+            settings.NoSubtitles = false;
+            Assert.Equal(SubtitleOutput.AsSent, settings.Subtitles);
+            return settings.Validate();
+        };
+        var vm = await h.LoadViewModelAsync();
+        await vm.SettingsCommand.ExecuteAsync(null);
+        h.Dialogs.OnAddDownload = async add =>
+        {
+            add.Url = Link("/film/master.m3u8");
+            await add.AddCommand.ExecuteAsync(null);
+        };
+
+        await vm.AddCommand.ExecuteAsync(null);
+        await h.Ui.UntilAsync(() => vm.CompletedDownloads.Count == 1);
+
+        Assert.Contains("\"subtitles\": \"asSent\"", await File.ReadAllTextAsync(h.SettingsPath, Ct));
+        string video = vm.CompletedDownloads[0].Item.FinalPath!;
+        Assert.Equal("film.mp4", Path.GetFileName(video));
+        string subtitles = Path.ChangeExtension(video, ".en.vtt");
+        Assert.Equal("WEBVTT\n\n00:00:00.100 --> 00:00:00.300\nHello\n", await File.ReadAllTextAsync(subtitles, Ct));
         await vm.ShutdownAsync();
     }
 

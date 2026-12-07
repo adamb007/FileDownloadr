@@ -96,6 +96,8 @@ public sealed class DownloadEngine
         state.Stream = new StreamDownload
         {
             Output = request.StreamOutput,
+            SubtitleOutput = request.Subtitles,
+            Subtitles = request.Subtitles == Streams.Subtitles.SubtitleOutput.None ? [] : [.. plan.Subtitles],
             Playlist = plan.Playlist,
             AudioPlaylist = plan.AudioPlaylist,
             Height = plan.Variant?.Height,
@@ -144,6 +146,8 @@ public sealed class DownloadEngine
         {
             Format = StreamFormat.Dash,
             Output = request.StreamOutput,
+            SubtitleOutput = request.Subtitles,
+            Subtitles = request.Subtitles == Streams.Subtitles.SubtitleOutput.None ? [] : [.. plan.Subtitles],
             Playlist = plan.Manifest,
             Representation = plan.Main,
             AudioRepresentation = plan.Audio,

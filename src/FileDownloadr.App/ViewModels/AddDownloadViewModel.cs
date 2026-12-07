@@ -145,6 +145,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
                     WhenFileExists = WhenFileExists(ui),
                     ChooseStreamQuality = (variants, ct) => OnUiAsync(ui, () => ChooseQualityAsync(variants, ct)),
                     StreamOutput = _settings.StreamOutput,
+                    Subtitles = _settings.Subtitles,
                     MaxConnections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
                 },
                 StartNow,

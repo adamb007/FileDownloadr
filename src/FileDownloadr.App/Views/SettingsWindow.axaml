@@ -151,9 +151,26 @@
                                        Text="Its pieces joined as they were sent, such as a .ts file. Separate audio is saved as a second file beside it." />
                         </StackPanel>
                     </RadioButton>
-                    <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,8,0,0" />
                     <TextBlock Classes="secondary" TextWrapping="Wrap"
                                Text="Either way, the picture and sound are copied exactly as they are, never re-encoded, so nothing is lost." />
+                    <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" />
+                    <TextBlock Text="Subtitles" />
+                    <RadioButton x:Name="NoSubtitlesOption" GroupName="Subtitles" IsChecked="{Binding NoSubtitles}"
+                                 Content="Don't save subtitles" />
+                    <RadioButton x:Name="SubtitlesAsSentOption" GroupName="Subtitles" IsChecked="{Binding SubtitlesAsSent}">
+                        <StackPanel>
+                            <TextBlock Text="Save them beside the video, as they were sent" TextWrapping="Wrap" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                                       Text="Every language, named like video.en.vtt (or .ttml), so players find them." />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="SubtitlesAsSrtOption" GroupName="Subtitles" IsChecked="{Binding SubtitlesAsSrt}">
+                        <StackPanel>
+                            <TextBlock Text="Save them beside the video, as SubRip (.srt)" TextWrapping="Wrap" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                                       Text="For players that only read .srt. Positions and most styling are lost." />
+                        </StackPanel>
+                    </RadioButton>
                 </StackPanel>
             </TabItem>
         </TabControl>

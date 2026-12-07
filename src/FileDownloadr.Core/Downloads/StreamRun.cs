@@ -2,6 +2,8 @@ using System.Diagnostics;
 using FileDownloadr.Core.Streams;
 using FileDownloadr.Core.Streams.Dash;
 using FileDownloadr.Core.Streams.Hls;
+using FileDownloadr.Core.Streams.Mp4;
+using FileDownloadr.Core.Streams.Subtitles;
 
 namespace FileDownloadr.Core.Downloads;
 
@@ -139,6 +141,7 @@ internal sealed class StreamRun
                 Manifest = _stream.Playlist,
                 Main = _stream.Representation ?? throw new DownloadException("The stream's saved state doesn't say which quality to download."),
                 Audio = _stream.AudioRepresentation,
+                Subtitles = WantedSubtitles,
             };
             result = await downloader.DownloadAsync(plan, work, new Fetching(this), stop.Token, ct).ConfigureAwait(false);
         }
@@ -148,7 +151,7 @@ internal sealed class StreamRun
             {
                 ReloadInterval = _engine.StreamReloadInterval,
             };
-            var plan = new HlsStreamPlan { Playlist = _stream.Playlist, AudioPlaylist = _stream.AudioPlaylist };
+            var plan = new HlsStreamPlan { Playlist = _stream.Playlist, AudioPlaylist = _stream.AudioPlaylist, Subtitles = WantedSubtitles };
             result = await downloader.DownloadAsync(plan, work, new Fetching(this), stop.Token, ct).ConfigureAwait(false);
         }
 
@@ -159,26 +162,44 @@ internal sealed class StreamRun
 
     /// <summary>
     /// Makes the finished file from the pieces (remuxed, or joined as they are) and moves it into place, with any
-    /// separate audio file beside it. Returns where the main file went.
+    /// separate audio file and any subtitles beside it. Returns where the main file went.
     /// </summary>
     private async Task<string> FinishAsync(SavedStream download, CancellationToken ct)
     {
+        var subtitles = await WriteSubtitlesAsync(download, ct).ConfigureAwait(false);
+        string path;
         if (_stream.Output != StreamOutput.Original)
         {
             var container = await StreamRemuxer.RemuxAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             UseExtension(container.FileExtension());
-            return FinishedFiles.MoveIntoPlace(_state);
+            path = FinishedFiles.MoveIntoPlace(_state);
+        }
+        else
+        {
+            var files = await StreamJoiner.JoinAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            UseExtension(files[0].Extension);
+            path = FinishedFiles.MoveIntoPlace(_state);
+            foreach (var audio in files.Skip(1))
+                FinishedFiles.MoveBeside(audio.Path, path, audio.Extension);
         }
 
-        var files = await StreamJoiner.JoinAsync(download, _state.TempFilePath, new Joining(this), ct).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        UseExtension(files[0].Extension);
-        string path = FinishedFiles.MoveIntoPlace(_state);
-        foreach (var audio in files.Skip(1))
-            FinishedFiles.MoveBeside(audio.Path, path, audio.Extension);
+        foreach (var subtitle in subtitles)
+            FinishedFiles.MoveBeside(subtitle.Path, path, subtitle.Suffix);
         return path;
     }
+
+    /// <summary>The subtitle tracks to fetch: none unless the user asked for subtitles.</summary>
+    private IReadOnlyList<StreamSubtitleTrack> WantedSubtitles =>
+        _stream.SubtitleOutput == SubtitleOutput.None ? [] : _stream.Subtitles;
+
+    /// <summary>Writes the subtitles (when wanted) into the work folder, ready to go beside the video.</summary>
+    private async Task<IReadOnlyList<SubtitleFile>> WriteSubtitlesAsync(SavedStream download, CancellationToken ct) =>
+        _stream.SubtitleOutput == SubtitleOutput.None
+            ? []
+            : await SubtitleWriter.WriteAllAsync(download, _stream.SubtitleOutput, _stream.Format == StreamFormat.Dash,
+                _engine.StreamFolder(_state.Id), ct).ConfigureAwait(false);
 
     /// <summary>
     /// Names the file for the format it turned out to have, when that isn't the one guessed when it was added. The

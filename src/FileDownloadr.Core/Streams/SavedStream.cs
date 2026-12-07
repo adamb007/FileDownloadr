@@ -27,7 +27,11 @@ public sealed record SavedTrack(StreamTrackKind Kind, IReadOnlyList<SavedSegment
 
 /// <param name="BytesDownloaded">Bytes received during this run (segments already saved by an earlier run aren't fetched again).</param>
 /// <param name="WasLive">The stream was live: it was recorded until it ended or recording was stopped.</param>
-public sealed record SavedStream(IReadOnlyList<SavedTrack> Tracks, long BytesDownloaded, bool WasLive);
+public sealed record SavedStream(IReadOnlyList<SavedTrack> Tracks, long BytesDownloaded, bool WasLive)
+{
+    /// <summary>Subtitle tracks saved alongside, to be written beside the video (never into it).</summary>
+    public IReadOnlyList<Subtitles.SavedSubtitles> Subtitles { get; init; } = [];
+}
 
 /// <param name="SegmentsDone">Segments saved, across every track (including ones saved by an earlier run).</param>
 /// <param name="SegmentsKnown">Segments listed so far; a live stream adds more as it goes.</param>

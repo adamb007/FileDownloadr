@@ -6,6 +6,7 @@ using FileDownloadr.Core.Storage;
 using FileDownloadr.Core.Streams;
 using FileDownloadr.Core.Streams.Dash;
 using FileDownloadr.Core.Streams.Hls;
+using FileDownloadr.Core.Streams.Subtitles;
 
 namespace FileDownloadr.Cli;
 
@@ -83,6 +84,7 @@ internal static class StreamCommand
                 extension = container.FileExtension();
             }
 
+            var subtitles = await SubtitleWriter.WriteAllAsync(saved, options.Subtitles, dash, work, pause.Token);
             string name = FileNameResolver.ForStream(url, options.FileName, extension);
             Directory.CreateDirectory(outputDirectory);
             string path = FilePaths.GetAvailablePath(outputDirectory, name);
@@ -94,6 +96,13 @@ internal static class StreamCommand
                 string audioPath = FilePaths.GetAvailablePath(outputDirectory, StreamJoiner.AudioFileName(path, audio.Extension));
                 File.Move(audio.Path, audioPath);
                 Console.WriteLine($"Audio: {audioPath}");
+            }
+
+            foreach (var subtitle in subtitles)
+            {
+                string subtitlePath = FilePaths.GetAvailablePath(outputDirectory, Path.GetFileNameWithoutExtension(path) + subtitle.Suffix);
+                File.Move(subtitle.Path, subtitlePath);
+                Console.WriteLine($"Subtitles: {subtitlePath}");
             }
 
             Directory.Delete(work, recursive: true);
@@ -127,6 +136,7 @@ internal static class StreamCommand
     {
         var downloader = new HlsDownloader(engine, connections: options.Connections);
         var plan = await downloader.PlanAsync(options.Url!, maxHeight: options.MaxHeight, cancellationToken: pause);
+        plan = plan with { Subtitles = WantedSubtitles(options, plan.Subtitles) };
         if (plan.Variant is { } variant)
             WriteQuality(variant.Resolution, variant.Bandwidth, variant.Codecs);
 
@@ -141,6 +151,7 @@ internal static class StreamCommand
     {
         var downloader = new DashDownloader(engine, connections: options.Connections);
         var plan = await downloader.PlanAsync(options.Url!, maxHeight: options.MaxHeight, cancellationToken: pause);
+        plan = plan with { Subtitles = WantedSubtitles(options, plan.Subtitles) };
         if (plan.Quality is { } quality)
             WriteQuality(quality.HasVideo ? quality.Resolution ?? "video" : null, quality.Bandwidth, quality.Codecs);
 
@@ -153,6 +164,15 @@ internal static class StreamCommand
         if (plan.IsLive)
             Console.WriteLine("Live:        recording" + (options.RecordSeconds is { } seconds ? $" for {seconds} s" : " until it ends, or Ctrl+C"));
         return progress => downloader.DownloadAsync(plan, work, progress, stop, pause);
+    }
+
+    /// <summary>The subtitle tracks to save: none unless asked for.</summary>
+    private static IReadOnlyList<StreamSubtitleTrack> WantedSubtitles(CliArgs options, IReadOnlyList<StreamSubtitleTrack> offered)
+    {
+        if (options.Subtitles == SubtitleOutput.None)
+            return [];
+        Console.WriteLine($"Subtitles:   {(offered.Count == 0 ? "none" : string.Join(", ", offered.Select(s => s.Language ?? s.Name ?? "?")))}");
+        return offered;
     }
 
     private static void WriteQuality(string? resolution, long bandwidth, IReadOnlyList<string> codecs) =>

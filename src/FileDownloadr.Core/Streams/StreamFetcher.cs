@@ -48,6 +48,15 @@ internal sealed class StreamFetcher
     /// <summary>Bytes received so far.</summary>
     public long BytesDownloaded => Interlocked.Read(ref _bytes);
 
+    /// <summary>
+    /// Whether a subtitle track that failed with <paramref name="ex"/> can be left out, the video saved without it: it
+    /// couldn't be fetched or read. Never when it is protected (CLAUDE.md, rule 1) or the download is being stopped.
+    /// </summary>
+    public static bool IsSkippable(Exception ex, CancellationToken stopping) =>
+        !stopping.IsCancellationRequested
+        && ex is not ContentProtectedException
+        && ex is DownloadException or HttpRequestException or IOException;
+
     /// <summary>Starts counting again, for a new run.</summary>
     public void Reset()
     {

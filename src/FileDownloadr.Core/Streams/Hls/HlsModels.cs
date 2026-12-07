@@ -81,6 +81,12 @@ public sealed record HlsRendition
     public Uri? Uri { get; init; }
 
     public string? Channels { get; init; }
+
+    /// <summary>FORCED=YES: subtitles shown only where the dialogue isn't in the main language.</summary>
+    public bool IsForced { get; init; }
+
+    /// <summary>CHARACTERISTICS, such as "public.accessibility.describes-music-and-sound" (captions for the deaf and hard of hearing).</summary>
+    public string? Characteristics { get; init; }
 }
 
 public enum HlsPlaylistType

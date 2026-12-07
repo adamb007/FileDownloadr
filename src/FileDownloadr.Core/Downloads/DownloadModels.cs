@@ -35,6 +35,9 @@ public sealed record DownloadRequest
     /// <summary>For a stream: remuxed into one file (the default), or saved in its own format, its pieces joined as they are.</summary>
     public StreamOutput StreamOutput { get; init; }
 
+    /// <summary>For a stream: whether its subtitles are saved beside it, and how (by default, not at all).</summary>
+    public Streams.Subtitles.SubtitleOutput Subtitles { get; init; }
+
     public int MaxConnections { get; init; } = DefaultConnections;
 
     /// <summary>Extra request headers such as Cookie, Referer or User-Agent.</summary>

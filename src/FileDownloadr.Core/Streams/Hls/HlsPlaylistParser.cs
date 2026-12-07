@@ -122,6 +122,8 @@ internal static class HlsPlaylistParser
             AutoSelect = attributes.GetValueOrDefault("AUTOSELECT") == "YES",
             Uri = attributes.TryGetValue("URI", out string? uri) ? Resolve(line, baseUri, uri) : null,
             Channels = attributes.GetValueOrDefault("CHANNELS"),
+            IsForced = attributes.GetValueOrDefault("FORCED") == "YES",
+            Characteristics = attributes.GetValueOrDefault("CHARACTERISTICS"),
         };
     }
 

@@ -5,6 +5,7 @@ using FileDownloadr.App.Services;
 using System.Collections.ObjectModel;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
+using FileDownloadr.Core.Streams.Subtitles;
 
 namespace FileDownloadr.App.ViewModels;
 
@@ -19,6 +20,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         SortIntoFolders = settings.SortIntoFolders;
         IfFileExists = settings.IfFileExists;
         StreamOutput = settings.StreamOutput;
+        Subtitles = settings.Subtitles;
         Categories = [.. settings.Categories.Select(c => new CategoryEditor(this, c.Folder, c.Extensions))];
         Connections = settings.Connections;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
@@ -102,6 +104,44 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Whether and how a stream's subtitles are saved; shown as three radio buttons.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NoSubtitles), nameof(SubtitlesAsSent), nameof(SubtitlesAsSrt))]
+    public partial SubtitleOutput Subtitles { get; set; }
+
+    /// <summary>Subtitles aren't saved: the default.</summary>
+    public bool NoSubtitles
+    {
+        get => Subtitles == SubtitleOutput.None;
+        set
+        {
+            if (value)
+                Subtitles = SubtitleOutput.None;
+        }
+    }
+
+    /// <summary>Subtitles are saved beside the video as they were sent (.vtt, .ttml).</summary>
+    public bool SubtitlesAsSent
+    {
+        get => Subtitles == SubtitleOutput.AsSent;
+        set
+        {
+            if (value)
+                Subtitles = SubtitleOutput.AsSent;
+        }
+    }
+
+    /// <summary>Subtitles are saved beside the video as SubRip (.srt).</summary>
+    public bool SubtitlesAsSrt
+    {
+        get => Subtitles == SubtitleOutput.Srt;
+        set
+        {
+            if (value)
+                Subtitles = SubtitleOutput.Srt;
+        }
+    }
+
     /// <summary>Why the settings can't be saved yet, such as a folder name that can't be used.</summary>
     [ObservableProperty]
     public partial string? Error { get; private set; }
@@ -138,6 +178,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         SortIntoFolders = SortIntoFolders,
         IfFileExists = IfFileExists,
         StreamOutput = StreamOutput,
+        Subtitles = Subtitles,
         Categories = [.. Categories.Where(c => !c.IsBlank).Select(c => new FileCategory { Folder = c.Folder.Trim(), Extensions = c.Extensions })],
         Connections = Connections,
         MaxConcurrentDownloads = MaxConcurrentDownloads,

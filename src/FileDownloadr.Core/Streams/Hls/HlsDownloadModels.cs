@@ -11,7 +11,7 @@ public sealed record HlsStreamPlan
     public Uri? AudioPlaylist { get; init; }
 
     /// <summary>Subtitle tracks, to save alongside.</summary>
-    public IReadOnlyList<HlsRendition> Subtitles { get; init; } = [];
+    public IReadOnlyList<Subtitles.StreamSubtitleTrack> Subtitles { get; init; } = [];
 
     /// <summary>The chosen quality; null when the link was a media playlist (one quality only).</summary>
     public HlsVariant? Variant { get; init; }
