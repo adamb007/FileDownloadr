@@ -564,6 +564,23 @@ internal sealed class DownloadRun
 
     private string MoveIntoPlace()
     {
+        if (_state.ReplaceExisting)
+        {
+            string path = Path.Combine(_state.DestinationDirectory, _state.FileName);
+            try
+            {
+                if (!Directory.Exists(path))
+                {
+                    File.Move(_state.TempFilePath, path, overwrite: true);
+                    return path;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // In use or read-only: keep it, and save the download under a new name instead.
+            }
+        }
+
         for (int attempt = 0; ; attempt++)
         {
             string target = FilePaths.GetAvailablePath(_state.DestinationDirectory, _state.FileName);

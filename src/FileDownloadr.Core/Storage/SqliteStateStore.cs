@@ -13,7 +13,7 @@ internal sealed class SqliteStateStore(DownloadDatabase database) : IDownloadSta
     [
         "id", "url", "headers", "destination_directory", "file_name", "temp_file_path", "max_connections",
         "speed_limit", "total_length", "supports_ranges", "etag", "last_modified", "content_type", "segments",
-        "status", "final_path", "error", "created_at",
+        "status", "final_path", "error", "created_at", "replace_existing",
     ];
 
     private static readonly string ColumnList = string.Join(", ", Columns);
@@ -81,6 +81,7 @@ internal sealed class SqliteStateStore(DownloadDatabase database) : IDownloadSta
             state.FinalPath,
             state.Error,
             state.CreatedAt.UtcTicks,
+            state.ReplaceExisting,
         ];
         for (int i = 0; i < Columns.Length; i++)
             command.Parameters.AddWithValue("$" + Columns[i], values[i] ?? DBNull.Value);
@@ -125,6 +126,7 @@ internal sealed class SqliteStateStore(DownloadDatabase database) : IDownloadSta
                 FinalPath = row.IsDBNull(15) ? null : row.GetString(15),
                 Error = row.IsDBNull(16) ? null : row.GetString(16),
                 CreatedAt = Time(row.GetInt64(17)),
+                ReplaceExisting = row.GetBoolean(18),
             };
         }
         catch (Exception ex) when (ex is FormatException or JsonException or ArgumentException or InvalidCastException)

@@ -76,6 +76,17 @@ internal sealed class FakeDialogs : IDialogs
         return Task.FromResult(ConfirmAnswer);
     }
 
+    /// <summary>The answer given to questions with several answers: its text, or null to cancel.</summary>
+    public string? ChooseAnswer { get; set; }
+
+    public List<(string Message, IReadOnlyList<string> Answers)> Questions { get; } = [];
+
+    public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> answers)
+    {
+        Questions.Add((message, answers));
+        return Task.FromResult(ChooseAnswer is null ? -1 : answers.ToList().IndexOf(ChooseAnswer));
+    }
+
     public Task<bool> ShowCustomSpeedLimitAsync(CustomSpeedLimitViewModel viewModel) =>
         Task.FromResult(OnCustomSpeedLimit?.Invoke(viewModel) ?? false);
 

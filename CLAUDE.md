@@ -71,12 +71,16 @@ Key engine behaviour:
   The CLI uses no history.
 - Storage: one SQLite file (`AppFolders.OpenDatabase()`). Each operation opens and closes its own connection (no
   pooling, nothing to dispose), and operations on one file are taken one at a time in-process. SQLite errors surface
-  as `IOException`, which the engine and queue already tolerate. Schema changes go in `DownloadDatabase.MigrateAsync`,
-  bumping `SchemaVersion` (`PRAGMA user_version`); a database from a newer version is refused, a damaged one kept
-  aside as `.damaged`. The JSON files of earlier versions are imported once, when the database is created.
+  as `IOException`, which the engine and queue already tolerate. A schema change updates `Schema` (used for new
+  databases), adds a step to `DownloadDatabase.Upgrades` for existing ones, and bumps `SchemaVersion`
+  (`PRAGMA user_version`); a database from a newer version is refused, a damaged one kept aside as `.damaged`. The
+  JSON files of earlier versions are imported once, when the database is created.
 - Sorting by type: `DownloadRequest.ChooseSubfolder` is asked for a subfolder once the server has given the file
   name; the engine accepts only a single safe folder name, so a download never lands outside the folder asked for. The
   app passes one (from `AppSettings.Categories`) only when saving to the usual download folder with sorting switched on.
+- Names already taken: the engine never overwrites unless `DownloadRequest.WhenFileExists` (asked when the download
+  is added, if the name is taken) answers `Replace`. That is saved as `DownloadState.ReplaceExisting` and applied only
+  once the download has finished; if the file can't be replaced, the download gets a numbered name instead.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 
@@ -87,7 +91,8 @@ Key engine behaviour:
 - Warnings are errors (`Directory.Build.props`). Keep the build clean.
 - Build: `dotnet build`. Test: `dotnet test`. Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
   the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>`. The app and the CLI share their data folder.
-- App: view models talk to windows, the clipboard and the file manager only through `IDialogs`. Drop-down menus of
+- App: view models talk to windows, the clipboard and the file manager only through `IDialogs` (questions with
+  several answers use `ChooseAsync`, shown by `ConfirmWindow` over the window in front, Cancel the default). Drop-down menus of
   choices (speed limits, downloads at once) are `MenuChoice` lists shown with the `ChoiceTemplate` and `ChoiceMenuItem`
   resources in MainWindow. Dialogs put their buttons in a `Border.dialogFooter`. The download lists' header and rows
   share a `DownloadColumns` (widths and sort, saved in settings) laid out by `Views/ColumnsPanel`. The lists are kept

@@ -16,7 +16,7 @@ public sealed record LegacyFiles(string StateDirectory, string HistoryPath);
 public sealed class DownloadDatabase
 {
     /// <summary>The schema this version reads and writes, kept in SQLite's <c>user_version</c>.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private const int SqliteCorrupt = 11;
     private const int SqliteNotADatabase = 26;
@@ -129,23 +129,34 @@ public sealed class DownloadDatabase
         {
             // An immediate (write) transaction, so two processes starting at once can't both create the schema.
             await using var transaction = connection.BeginTransaction(deferred: false);
+            long version;
             await using (var read = Command(connection, "PRAGMA user_version"))
+                version = (long)(await read.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+            if (version == SchemaVersion)
+                return;
+            if (version > SchemaVersion)
             {
-                long version = (long)(await read.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
-                if (version == SchemaVersion)
-                    return;
-                if (version > SchemaVersion)
-                {
-                    throw new InvalidOperationException(
-                        $"The download list at {Path} was saved by a newer version of FileDownloadr.");
-                }
+                throw new InvalidOperationException(
+                    $"The download list at {Path} was saved by a newer version of FileDownloadr.");
             }
 
-            await using (var create = Command(connection, Schema))
-                await create.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            if (version == 0)
+            {
+                await using (var create = Command(connection, Schema))
+                    await create.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-            if (_importFrom is not null)
-                imported = await LegacyImport.ImportAsync(connection, _importFrom, cancellationToken).ConfigureAwait(false);
+                if (_importFrom is not null)
+                    imported = await LegacyImport.ImportAsync(connection, _importFrom, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                // Bring an earlier version's database up to date, one step at a time.
+                foreach (string step in Upgrades.Skip((int)version - 1))
+                {
+                    await using var upgrade = Command(connection, step);
+                    await upgrade.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
 
             await using (var setVersion = Command(connection, $"PRAGMA user_version = {SchemaVersion}"))
                 await setVersion.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -155,6 +166,15 @@ public sealed class DownloadDatabase
 
         LegacyImport.DeleteImported(imported, _importFrom);
     }
+
+    /// <summary>
+    /// Upgrades[n] takes a database from version n + 1 to n + 2; <see cref="Schema"/> creates the latest version
+    /// directly. One is added with each schema change.
+    /// </summary>
+    private static readonly string[] Upgrades =
+    [
+        "ALTER TABLE downloads ADD COLUMN replace_existing INTEGER NOT NULL DEFAULT 0", // 1 → 2
+    ];
 
     // Times are UTC ticks; ids are GUIDs in their usual text form. Rows are listed oldest first, with the rowid
     // breaking ties (updates keep a row's rowid).
@@ -177,7 +197,8 @@ public sealed class DownloadDatabase
             status                TEXT    NOT NULL,
             final_path            TEXT,
             error                 TEXT,
-            created_at            INTEGER NOT NULL
+            created_at            INTEGER NOT NULL,
+            replace_existing      INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE history (

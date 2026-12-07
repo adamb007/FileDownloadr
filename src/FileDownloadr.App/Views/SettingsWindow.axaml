@@ -4,7 +4,7 @@
         x:Class="FileDownloadr.App.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
         Title="Settings"
-        Width="600" Height="560" CanResize="False"
+        Width="600" Height="680" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
     <Window.Styles>
@@ -91,6 +91,17 @@
                                        Text="Other files, and downloads saved somewhere else, aren't moved." />
                         </StackPanel>
                     </CheckBox>
+
+                    <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,18,0,0">
+                        <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,0,0,12" />
+                        <TextBlock Text="If a file with the same name is already there" Margin="0,0,0,2" />
+                        <RadioButton x:Name="RenameOption" GroupName="IfFileExists" IsChecked="{Binding RenameIfFileExists}"
+                                     Content="Keep it, and save the download with a number, such as report (1).pdf" />
+                        <RadioButton x:Name="ReplaceOption" GroupName="IfFileExists" IsChecked="{Binding ReplaceIfFileExists}"
+                                     Content="Replace it once the download has finished" />
+                        <RadioButton x:Name="AskOption" GroupName="IfFileExists" IsChecked="{Binding AskIfFileExists}"
+                                     Content="Ask me when I add the download" />
+                    </StackPanel>
 
                     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0"
                                 IsEnabled="{Binding SortIntoFolders}">

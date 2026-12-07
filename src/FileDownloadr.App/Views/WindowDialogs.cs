@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using FileDownloadr.App.Services;
@@ -15,8 +17,16 @@ internal sealed class WindowDialogs(Window owner) : IDialogs
     public Task<bool> ShowSettingsAsync(SettingsViewModel viewModel) =>
         new SettingsWindow { DataContext = viewModel }.ShowDialog<bool>(owner);
 
-    public Task<bool> ConfirmAsync(string title, string message, string confirmText) =>
-        new ConfirmWindow(title, message, confirmText).ShowDialog<bool>(owner);
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText) =>
+        await ChooseAsync(title, message, [confirmText]) == 0;
+
+    public async Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> answers) =>
+        await new ConfirmWindow(title, message, answers).ShowDialog<int?>(InFront()) ?? -1;
+
+    /// <summary>The window in front, such as Add Download while it's open, so a question asked from it shows above it.</summary>
+    private Window InFront() =>
+        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
+            .LastOrDefault(w => w.IsVisible && w.IsActive) ?? owner;
 
     public Task<bool> ShowCustomSpeedLimitAsync(CustomSpeedLimitViewModel viewModel) =>
         new CustomSpeedLimitWindow { DataContext = viewModel }.ShowDialog<bool>(owner);

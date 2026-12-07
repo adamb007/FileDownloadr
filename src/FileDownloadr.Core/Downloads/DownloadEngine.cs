@@ -53,14 +53,20 @@ public sealed class DownloadEngine
 
         var id = Guid.NewGuid();
         string fileName = FileNameResolver.Resolve(info, request.FileName);
+        string destination = Destination(request, fileName);
+        string path = Path.Combine(destination, fileName);
+        bool replace = request.WhenFileExists is { } ask && File.Exists(path)
+            && await ask(path, cancellationToken).ConfigureAwait(false) == FileExistsAction.Replace;
+
         Directory.CreateDirectory(_tempDirectory);
         var state = new DownloadState
         {
             Id = id,
             Url = request.Url,
             Headers = headers,
-            DestinationDirectory = Destination(request, fileName),
+            DestinationDirectory = destination,
             FileName = fileName,
+            ReplaceExisting = replace,
             TempFilePath = Path.Combine(_tempDirectory, $"{id:N}.part"),
             MaxConnections = Math.Clamp(request.MaxConnections, 1, DownloadRequest.MaxAllowedConnections),
         };

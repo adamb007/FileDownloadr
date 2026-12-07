@@ -60,6 +60,12 @@ public sealed class DownloadState
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>
+    /// The user chose to replace a file already saved with this name. Otherwise (and if it can't be replaced) the
+    /// download gets a new name, such as "report (1).pdf".
+    /// </summary>
+    public bool ReplaceExisting { get; set; }
+
     [JsonIgnore]
     public long DownloadedBytes => Segments.Sum(s => s.Downloaded);
 

@@ -1,7 +1,7 @@
 # FileDownloadr roadmap
 
 ## Current status (2026-12-07)
-Phase 1 is complete. In Phase 2 the queue, speed limiter and the first versions of the desktop app are done: the
+Phases 1 and 2 are complete, apart from clicking a notification after the app has closed (left for the installer). The
 Avalonia app (`src/FileDownloadr.App`) has Current and Completed tabs, Add Download and Settings dialogs,
 pause/resume/remove, overall and per-download speed limits (presets or any value), and the number of downloads at
 once in the status bar. Unfinished and finished downloads are kept in one SQLite database (`downloads.db`), which
@@ -11,8 +11,10 @@ shut down once everything has finished, and a second copy hands its link to the 
 any column (click the header), their columns can be resized by dragging, and several downloads can be selected (Ctrl
 or Shift) and paused, resumed, removed, opened or limited together. Downloads to the download folder are sorted into
 subfolders by file type (Compressed, Documents, Music, Pictures, Programs, Video; editable in Settings, and can be
-switched off). 334 tests pass (`dotnet test`: 229 engine, 105 app) and the build has no warnings. **Next step: the
-last of Phase 2**, the name-clash preference (rename / overwrite / ask).
+switched off). When a download's name is already taken, the user's preference decides: keep both (the download gets a
+number), replace the file once the download finishes, or ask when adding. 351 tests pass (`dotnet test`: 237 engine,
+114 app) and the build has no warnings. **Next step: Phase 3**, starting with the content-protection check (CLAUDE.md,
+rule 1) before any stream download code.
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -28,6 +30,8 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   elsewhere aren't sorted, switching it off, the Add dialog's hint, editing the categories in Settings (adding,
   removing, renaming, blank rows ignored, restoring the usual ones), unusable folder names refused with a reason, and
   a hand-edited settings file losing only the categories it can't use
+- Names already taken: keeping both by default, replacing without asking, asking (replace, keep both, or cancel and
+  leave the Add dialog open to pick another name), and the preference saved by name in the settings file
 - Working in the background: notifications for finished and failed downloads (not while the window is in front or
   when switched off; their buttons open the file, the folder or try again), sleep/shut down once after the last
   download (countdown, cancelling, waiting for downloads, only what the computer supports), the tray hint shown once,
@@ -37,8 +41,9 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
 - The real windows rendered headless with Skia, checking what they show (both tabs, the drop-down menus and the
   right-click speed limit menu, clicking a column header to sort, dragging a column boundary with the mouse (the rows
   follow), Ctrl+click selecting a second row and the selection kept when rows are re-sorted, the When done menu,
-  Settings (both tabs, a category that can't be saved) with and without the system options, the shut-down
-  countdown, the app icon, dialog buttons the same size with centred text) and saving light and dark screenshots to
+  Settings (both tabs, a category that can't be saved, the name-taken choice) with and without the system options,
+  the "file already exists" question, the shut-down countdown, the app icon, dialog buttons the same size with centred
+  text) and saving light and dark screenshots to
   `bin/<Debug|Release>/net10.0-windows10.0.19041.0/screenshots`
 
 Engine test coverage (`tests/FileDownloadr.Core.Tests`):
@@ -49,12 +54,14 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   fallback, unknown length, empty file, pause/resume with a fresh engine (no bytes fetched twice), repeated
   pauses, file changed between sessions (ETag, Last-Modified, size, ranges dropped) or during a download
   (If-Range), deleted `.part` file, retries for drops/5xx/429/stalls, Retry-After, giving up after
-  `MaxRetries` with `Failed` saved, permanent errors not retried, file naming and never overwriting
+  `MaxRetries` with `Failed` saved, permanent errors not retried, file naming and never overwriting unless asked to
+  (replacing only once finished, remembered across a pause, falling back to a new name if the file can't be replaced)
+- Sorting by type: the server's file name decides the subfolder, and a rule can never save outside the folder
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
   skipped, history add/replace/remove, the file not held open, many saves at once from several objects, a damaged
-  file kept aside, a newer schema left alone, write failures reported as `IOException`, importing the old JSON files
+  file kept aside, a newer schema left alone, a version 1 database upgraded, write failures reported as `IOException`, importing the old JSON files
   once (unreadable ones left in place)
 - Resume re-checks the file with retries (temporary errors, servers that never answer) and a timeout
 - Connection limits: extra connections step aside on 429 or when out of retries; the last one keeps retrying
@@ -77,7 +84,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Detects when the file changed on the server and restarts cleanly
 - [x] Single-connection fallback for servers without range support (or unknown size)
 - [x] File name from `Content-Disposition` / URL / content type, sanitised for Windows
-- [x] Never overwrites: `file (1).ext` naming
+- [x] Never overwrites unless the user chooses to replace: `file (1).ext` naming
 - [x] Temporary `.part` files, moved into place only when complete
 - [x] Cancel: deletes a download's saved progress and partial file
 - [x] Command-line tool for testing (`--list`, `--cancel`, average speed when done)
@@ -94,7 +101,7 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Starting a second copy brings the running window to the front and passes on any link (named pipe, per user)
 - [x] Download list: sortable and resizable columns, selecting several downloads at once
 - [x] Category rules: sort by file type into subfolders (user-editable; can be switched off)
-- [ ] Name-clash preference: rename / overwrite / ask
+- [x] Name-clash preference: keep both (numbered) / replace / ask
 - [x] SQLite storage for queue and history (`downloads.db`, replacing the JSON state files and `history.json`, which are imported once)
 - [x] Notification-area icon (open, add, pause/resume all, when done, exit); closing the window keeps the app running
 - [x] Windows features behind interfaces: notifications (finished/failed, with Open, Show in folder, Try again), start

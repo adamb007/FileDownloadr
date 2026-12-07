@@ -17,6 +17,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _dialogs = dialogs;
         DownloadFolder = settings.DownloadFolder;
         SortIntoFolders = settings.SortIntoFolders;
+        IfFileExists = settings.IfFileExists;
         Categories = [.. settings.Categories.Select(c => new CategoryEditor(this, c.Folder, c.Extensions))];
         Connections = settings.Connections;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
@@ -37,6 +38,41 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>The subfolders and their file types, editable; blank rows are left out when saving.</summary>
     public ObservableCollection<CategoryEditor> Categories { get; }
+
+    /// <summary>What to do when a new download's name is already taken; shown as three radio buttons.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RenameIfFileExists), nameof(ReplaceIfFileExists), nameof(AskIfFileExists))]
+    public partial FileExistsPreference IfFileExists { get; set; }
+
+    public bool RenameIfFileExists
+    {
+        get => IfFileExists == FileExistsPreference.Rename;
+        set
+        {
+            if (value)
+                IfFileExists = FileExistsPreference.Rename;
+        }
+    }
+
+    public bool ReplaceIfFileExists
+    {
+        get => IfFileExists == FileExistsPreference.Replace;
+        set
+        {
+            if (value)
+                IfFileExists = FileExistsPreference.Replace;
+        }
+    }
+
+    public bool AskIfFileExists
+    {
+        get => IfFileExists == FileExistsPreference.Ask;
+        set
+        {
+            if (value)
+                IfFileExists = FileExistsPreference.Ask;
+        }
+    }
 
     /// <summary>Why the settings can't be saved yet, such as a folder name that can't be used.</summary>
     [ObservableProperty]
@@ -72,6 +108,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         DownloadFolder = DownloadFolder.Trim(),
         SortIntoFolders = SortIntoFolders,
+        IfFileExists = IfFileExists,
         Categories = [.. Categories.Where(c => !c.IsBlank).Select(c => new FileCategory { Folder = c.Folder.Trim(), Extensions = c.Extensions })],
         Connections = Connections,
         MaxConcurrentDownloads = MaxConcurrentDownloads,

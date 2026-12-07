@@ -13,6 +13,12 @@ public interface IDialogs
 
     Task<bool> ConfirmAsync(string title, string message, string confirmText);
 
+    /// <summary>
+    /// Asks a question with a few answers (the first is the main one) and Cancel. Returns the index of the answer, or
+    /// -1 if the user cancelled.
+    /// </summary>
+    Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> answers);
+
     /// <summary>Asks for a speed limit of the user's choosing. Returns true if they chose one.</summary>
     Task<bool> ShowCustomSpeedLimitAsync(CustomSpeedLimitViewModel viewModel);
 

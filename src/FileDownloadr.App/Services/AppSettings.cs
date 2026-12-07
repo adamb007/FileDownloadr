@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
@@ -16,6 +17,9 @@ public sealed record AppSettings
 
     /// <summary>The subfolders and the file types that go in them; the first match wins. Other files stay in the download folder.</summary>
     public IReadOnlyList<FileCategory> Categories { get; init; } = FileCategories.Defaults;
+
+    /// <summary>What to do when a new download's name is already taken in its folder.</summary>
+    public FileExistsPreference IfFileExists { get; init; } = FileExistsPreference.Rename;
 
     /// <summary>Connections for each new download.</summary>
     public int Connections { get; init; } = DownloadRequest.DefaultConnections;
@@ -51,6 +55,7 @@ public sealed record AppSettings
         Connections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, SettingsLimits.MaxConcurrentDownloads),
         SpeedLimit = Math.Max(0, SpeedLimit),
+        IfFileExists = Enum.IsDefined(IfFileExists) ? IfFileExists : FileExistsPreference.Rename,
         Categories = Categories is null
             ? FileCategories.Defaults
             : [.. Categories.Where(c => c is not null && FileCategories.CheckFolderName(c.Folder) is null
@@ -84,6 +89,19 @@ public sealed record AppSettings
     }
 }
 
+/// <summary>What to do when a new download's name is already taken in its folder.</summary>
+public enum FileExistsPreference
+{
+    /// <summary>Keep the file that's there; save the download as "report (1).pdf".</summary>
+    Rename,
+
+    /// <summary>Replace the file that's there once the download has finished.</summary>
+    Replace,
+
+    /// <summary>Ask when adding the download.</summary>
+    Ask,
+}
+
 public static class SettingsLimits
 {
     public const int MaxConcurrentDownloads = 10;
@@ -96,6 +114,7 @@ public sealed class SettingsStore(string path)
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
     public static SettingsStore Default { get; } = new(Path.Combine(AppFolders.Root, "settings.json"));

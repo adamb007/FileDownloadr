@@ -1,15 +1,13 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="FileDownloadr.App.Views.ConfirmWindow"
-        Width="440" SizeToContent="Height" CanResize="False"
+        Width="460" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
     <DockPanel>
         <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                <Button x:Name="ConfirmButton" Classes="accent" Click="OnConfirm" />
-                <Button Content="Cancel" Click="OnCancel" IsCancel="True" IsDefault="True" />
-            </StackPanel>
+            <!-- The answers, then Cancel; all the same width. -->
+            <Grid x:Name="Buttons" HorizontalAlignment="Right" ColumnSpacing="8" Grid.IsSharedSizeScope="True" />
         </Border>
 
         <TextBlock x:Name="MessageText" TextWrapping="Wrap" Margin="24,22,24,26" />

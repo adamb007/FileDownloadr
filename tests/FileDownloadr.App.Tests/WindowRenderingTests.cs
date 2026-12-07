@@ -237,6 +237,13 @@ public class WindowRenderingTests
         Assert.Equal(FileCategories.Defaults.SelectMany(c => new[] { c.Folder, c.Extensions }), textBoxes.Skip(1));
         Assert.Contains("Sort downloads into subfolders by file type", texts);
         Assert.Equal(true, window.FindControl<CheckBox>("SortIntoFoldersBox")!.IsChecked);
+        Assert.Equal([true, false, false], new[] { "RenameOption", "ReplaceOption", "AskOption" }
+            .Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
+        Assert.Contains("If a file with the same name is already there", texts);
+        settings.AskIfFileExists = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal([false, false, true], new[] { "RenameOption", "ReplaceOption", "AskOption" }
+            .Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
 
         // A category that can't be used: Save says why and leaves the window open.
         settings.AddCategoryCommand.Execute(null);
@@ -321,7 +328,19 @@ public class WindowRenderingTests
         var confirm = new ConfirmWindow("Remove download", "Remove \u201cbig.iso\u201d? The 1.2 GB downloaded so far will be deleted.", "Remove");
         confirm.Show();
         Assert.Contains("Remove", Capture(confirm, "confirm"));
+        AssertButtonsMatch(confirm, "Remove", "Cancel");
         confirm.Close();
+
+        var exists = new ConfirmWindow("File already exists",
+            "\u201creport.pdf\u201d is already in C:\\Users\\Me\\Downloads\\Documents.\n\n" +
+            "Replace it with this download, or keep both and save this one as \u201creport (1).pdf\u201d?",
+            "Replace", "Keep both");
+        exists.Show();
+        Assert.Contains("Keep both", Capture(exists, "file-exists"));
+        AssertButtonsMatch(exists, "Replace", "Keep both", "Cancel");
+        var cancel = exists.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Cancel");
+        Assert.True(cancel.IsDefault && cancel.IsCancel);
+        exists.Close();
 
         var custom = new CustomSpeedLimitViewModel("“big.iso”", 2_621_440);
         var limit = new CustomSpeedLimitWindow { DataContext = custom };

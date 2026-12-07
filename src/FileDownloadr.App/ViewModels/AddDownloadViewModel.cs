@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FileDownloadr.App.Services;
 using FileDownloadr.Core.Downloads;
+using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
 
 namespace FileDownloadr.App.ViewModels;
@@ -110,6 +111,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
                     DestinationDirectory = Folder.Trim(),
                     FileName = string.IsNullOrWhiteSpace(FileName) ? null : FileName.Trim(),
                     ChooseSubfolder = _settings.SubfolderChooser(Folder.Trim()),
+                    WhenFileExists = WhenFileExists(),
                     MaxConnections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
                 },
                 StartNow,
@@ -119,6 +121,10 @@ public sealed partial class AddDownloadViewModel : ObservableObject
         catch (OperationCanceledException) when (checking.IsCancellationRequested)
         {
             // The user cancelled; the dialog is closing.
+        }
+        catch (NotAddedException)
+        {
+            Error = "Not added, so the file already there is kept. Change the file name to add it alongside.";
         }
         catch (DownloadException ex)
         {
@@ -138,6 +144,35 @@ public sealed partial class AddDownloadViewModel : ObservableObject
             IsChecking = false;
         }
     }
+
+    /// <summary>What to do if the file's name is already taken in its folder: as the settings say, perhaps asking.</summary>
+    private Func<string, CancellationToken, Task<FileExistsAction>>? WhenFileExists() => _settings.IfFileExists switch
+    {
+        FileExistsPreference.Replace => (_, _) => Task.FromResult(FileExistsAction.Replace),
+        FileExistsPreference.Ask => AskWhetherToReplaceAsync,
+        _ => null,
+    };
+
+    private async Task<FileExistsAction> AskWhetherToReplaceAsync(string path, CancellationToken cancellationToken)
+    {
+        string name = Path.GetFileName(path);
+        string folder = Path.GetDirectoryName(path)!;
+        string newName = Path.GetFileName(FilePaths.GetAvailablePath(folder, name));
+        int answer = await _dialogs.ChooseAsync(
+            "File already exists",
+            $"“{name}” is already in {folder}.\n\nReplace it with this download, or keep both and save this one as “{newName}”?",
+            ["Replace", "Keep both"]);
+        cancellationToken.ThrowIfCancellationRequested();
+        return answer switch
+        {
+            0 => FileExistsAction.Replace,
+            1 => FileExistsAction.Rename,
+            _ => throw new NotAddedException(),
+        };
+    }
+
+    /// <summary>The user chose not to add a download whose name is already taken.</summary>
+    private sealed class NotAddedException : OperationCanceledException;
 
     private bool CanAdd() => !IsChecking && !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(Folder);
 

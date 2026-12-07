@@ -19,10 +19,27 @@ public sealed record DownloadRequest
     /// </summary>
     public Func<string, string?>? ChooseSubfolder { get; init; }
 
+    /// <summary>
+    /// Optional: asked, with its path, when a file with the download's name is already where it will be saved (known
+    /// once the server has been checked). Throw <see cref="OperationCanceledException"/> to not add the download.
+    /// Without it, the download gets a new name such as "report (1).pdf" and the file already there is kept.
+    /// </summary>
+    public Func<string, CancellationToken, Task<FileExistsAction>>? WhenFileExists { get; init; }
+
     public int MaxConnections { get; init; } = DefaultConnections;
 
     /// <summary>Extra request headers such as Cookie, Referer or User-Agent.</summary>
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
+}
+
+/// <summary>What to do when a download's file name is already taken where it's saved.</summary>
+public enum FileExistsAction
+{
+    /// <summary>Keep the file already there and save the download with a new name, such as "report (1).pdf".</summary>
+    Rename,
+
+    /// <summary>Replace the file already there once the download has finished.</summary>
+    Replace,
 }
 
 public readonly record struct DownloadProgress(

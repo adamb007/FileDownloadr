@@ -24,6 +24,7 @@ public sealed class DownloadDatabaseTests : IDisposable
         var state = Sample(DateTimeOffset.UtcNow);
         state.SpeedLimit = 250_000;
         state.FinalPath = _dir.Combine("downloads", "a (1).zip");
+        state.ReplaceExisting = true;
 
         await Open().States.SaveAsync(state);
         var loaded = await Open().States.LoadAsync(state.Id);
@@ -46,6 +47,7 @@ public sealed class DownloadDatabaseTests : IDisposable
         Assert.Equal(state.FinalPath, loaded.FinalPath);
         Assert.Equal(state.Error, loaded.Error);
         Assert.Equal(state.CreatedAt, loaded.CreatedAt);
+        Assert.True(loaded.ReplaceExisting);
         Assert.Equal(
             state.Segments.Select(s => (s.Start, s.End, s.Downloaded)),
             loaded.Segments.Select(s => (s.Start, s.End, s.Downloaded)));
@@ -280,6 +282,25 @@ public sealed class DownloadDatabaseTests : IDisposable
         Assert.False(File.Exists(DatabasePath + ".damaged"));
     }
 
+    [Fact]
+    public async Task ADatabaseFromVersion1_IsUpgraded_KeepingItsDownloads()
+    {
+        var finished = Completed("done.iso", DateTimeOffset.UtcNow);
+        var state = Sample(DateTimeOffset.UtcNow);
+        await Open().States.SaveAsync(state);
+        await Open().History.AddAsync(finished);
+        await ExecuteAsync("ALTER TABLE downloads DROP COLUMN replace_existing; PRAGMA user_version = 1"); // As version 1 left it.
+
+        var loaded = Assert.Single(await Open().States.LoadAllAsync());
+
+        Assert.Equal((state.Id, state.FileName, false), (loaded.Id, loaded.FileName, loaded.ReplaceExisting));
+        Assert.Equal(finished.Id, Assert.Single(await Open().History.LoadAsync()).Id);
+        Assert.Equal(DownloadDatabase.SchemaVersion, await ScalarAsync("PRAGMA user_version"));
+        loaded.ReplaceExisting = true;
+        await Open().States.SaveAsync(loaded);
+        Assert.True((await Open().States.LoadAsync(state.Id))!.ReplaceExisting);
+    }
+
     // ---- Importing the JSON files of earlier versions -----------------------------------------
 
     [Fact]
@@ -383,6 +404,16 @@ public sealed class DownloadDatabaseTests : IDisposable
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<long> ScalarAsync(string sql)
+    {
+        var builder = new SqliteConnectionStringBuilder { DataSource = DatabasePath, Pooling = false };
+        await using var connection = new SqliteConnection(builder.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (long)(await command.ExecuteScalarAsync())!;
     }
 
     private DownloadState Sample(DateTimeOffset createdAt) => new()
