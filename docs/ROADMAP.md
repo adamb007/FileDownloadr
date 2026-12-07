@@ -14,9 +14,11 @@ subfolders by file type (Compressed, Documents, Music, Pictures, Programs, Video
 switched off). When a download's name is already taken, the user's preference decides: keep both (the download gets a
 number), replace the file once the download finishes, or ask when adding. Phase 3 has started with the
 content-protection check (`Core/Streams/ContentProtection`), which every stream download will go through: HLS
-playlists, DASH manifests, and MP4/CMAF, MPEG-TS, WebM and packed-audio segments. 438 tests pass (`dotnet test`: 324
-engine, 114 app) and the build has no warnings. **Next step:** reading HLS playlists (master and media, choosing a
-variant).
+playlists, DASH manifests, and MP4/CMAF, MPEG-TS, WebM and packed-audio segments. HLS playlists can be read
+(`Core/Streams/Hls`, only after passing the check), the best quality chosen (preferring MP4 codecs for the same
+picture) with its audio track in the user's language and its subtitles, and AES-128 segments decrypted. 495 tests pass (`dotnet test`: 381 engine, 114 app) and
+the build has no warnings. **Next step:** downloading an HLS stream's segments (in parallel, decrypted and checked)
+ready for remuxing.
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -66,6 +68,11 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   `encv`, `enca`, `enct`, `encs`, `senc` and their PIFF forms, wherever they are nested (but not in the media itself);
   MPEG-TS scrambling, conditional access and SAMPLE-AES stream types; encrypted WebM tracks. Anything unreadable,
   cut short, malformed, loaded from elsewhere or in an unknown format is refused as uncertain
+- HLS playlists: qualities and tracks, segments (sequence numbers, durations, byte ranges carried on from the last
+  segment, init sections, discontinuities, gaps), AES-128 keys (until the next key, IV from the sequence number,
+  inline keys), live playlists, protected playlists refused before anything is read, and every reason a playlist
+  can't be read; choosing the best quality (picture, frame rate, MP4 codecs, bandwidth), the audio track (user's
+  language, default, audio inside the video), subtitles, the container from the codecs, and AES-128 decryption
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -119,7 +126,8 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 
 ## Phase 3: Stream downloads
 - [x] Content-protection check (see CLAUDE.md, rule 1), with tests, built **before** any stream download code
-- [ ] HLS: master/media playlists, variant selection (best quality by default, MP4-compatible codecs preferred), AES-128 (identity key format only)
+- [x] HLS: master/media playlists, variant selection (best quality by default, MP4-compatible codecs preferred), AES-128 (identity key format only)
+- [ ] HLS download: fetch the chosen playlists (live ones until they end), segments and keys
 - [ ] DASH: MPD parsing, representation selection
 - [ ] Parallel chunk download reusing the engine
 - [ ] Built-in pure C# remuxing, never re-encoding:
