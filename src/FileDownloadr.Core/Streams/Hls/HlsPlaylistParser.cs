@@ -219,7 +219,9 @@ internal static class HlsPlaylistParser
                         range = new HlsByteRange(offset ?? 0, length);
                     }
 
-                    init = new HlsInitSection(Resolve(line, baseUri, uri), range);
+                    if (key is { Iv: null })
+                        throw Error(line, "the init segment is encrypted but its key has no IV");
+                    init = new HlsInitSection(Resolve(line, baseUri, uri), range, key);
                     break;
                 }
             }

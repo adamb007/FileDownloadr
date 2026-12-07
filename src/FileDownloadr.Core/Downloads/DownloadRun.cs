@@ -684,25 +684,9 @@ internal sealed class DownloadRun
 
     // ---- Retry policy -----------------------------------------------------------------------
 
-    private static bool IsTransient(Exception ex, CancellationToken ct) => ex switch
-    {
-        _ when ct.IsCancellationRequested => false,
-        OperationCanceledException => true, // Stall timeout.
-        DownloadException download => download.IsTransient,
-        HttpRequestException or IOException => true,
-        _ => false,
-    };
+    private static bool IsTransient(Exception ex, CancellationToken ct) => RetryPolicy.IsTransient(ex, ct);
 
-    private TimeSpan RetryDelay(int failures, Exception ex)
-    {
-        if (ex is DownloadException { RetryAfter: TimeSpan retryAfter } && retryAfter > TimeSpan.Zero)
-            return retryAfter < TimeSpan.FromMinutes(2) ? retryAfter : TimeSpan.FromMinutes(2);
+    private TimeSpan RetryDelay(int failures, Exception ex) => RetryPolicy.Delay(_options, failures, ex);
 
-        double exponential = _options.RetryBaseDelay.TotalMilliseconds * Math.Pow(2, failures - 1);
-        double capped = Math.Min(exponential, _options.MaxRetryDelay.TotalMilliseconds);
-        return TimeSpan.FromMilliseconds(capped * (0.8 + Random.Shared.NextDouble() * 0.4));
-    }
-
-    private DownloadException GiveUp(Exception ex) =>
-        new($"Giving up after {_options.MaxRetries} retries. Last error: {ex.Message}", ex);
+    private DownloadException GiveUp(Exception ex) => RetryPolicy.GiveUp(_options, ex);
 }

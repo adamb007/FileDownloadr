@@ -128,7 +128,8 @@ public sealed record HlsKey(Uri Uri, byte[]? Iv)
 }
 
 /// <summary>The init segment (<c>#EXT-X-MAP</c>) of fragmented MP4 segments.</summary>
-public sealed record HlsInitSection(Uri Uri, HlsByteRange? ByteRange);
+/// <param name="Key">The key it is encrypted with, if any; its IV is always given (RFC 8216, 4.3.2.5).</param>
+public sealed record HlsInitSection(Uri Uri, HlsByteRange? ByteRange, HlsKey? Key = null);
 
 public sealed record HlsSegment
 {

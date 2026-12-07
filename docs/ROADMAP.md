@@ -16,9 +16,12 @@ number), replace the file once the download finishes, or ask when adding. Phase 
 content-protection check (`Core/Streams/ContentProtection`), which every stream download will go through: HLS
 playlists, DASH manifests, and MP4/CMAF, MPEG-TS, WebM and packed-audio segments. HLS playlists can be read
 (`Core/Streams/Hls`, only after passing the check), the best quality chosen (preferring MP4 codecs for the same
-picture) with its audio track in the user's language and its subtitles, and AES-128 segments decrypted. 495 tests pass (`dotnet test`: 381 engine, 114 app) and
-the build has no warnings. **Next step:** downloading an HLS stream's segments (in parallel, decrypted and checked)
-ready for remuxing.
+picture) with its audio track in the user's language and its subtitles. `HlsDownloader` downloads the chosen
+quality's segments (and its separate audio) several at once into a folder, decrypting AES-128 and checking every
+segment before it is saved; running it again fetches only what is missing, and live streams are recorded until they
+end or recording is stopped. 518 tests pass (`dotnet test`: 404 engine, 114 app) and the build has no warnings.
+**Next step:** remuxing the saved segments into one file, starting with fragmented MP4 / CMAF to `.mp4` (merging
+separate audio and video).
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
 - View models against the fake server: adding from the clipboard (only a single http(s) link is offered), server
@@ -73,6 +76,11 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   inline keys), live playlists, protected playlists refused before anything is read, and every reason a playlist
   can't be read; choosing the best quality (picture, frame rate, MP4 codecs, bandwidth), the audio track (user's
   language, default, audio inside the video), subtitles, the container from the codecs, and AES-128 decryption
+- HLS downloads (`FakeStreamServer`): the best quality and its separate audio, links resolved after redirects, AES-128
+  (keys fetched once, inline keys, IVs, encrypted init segments, a wrong key refused), fragmented MP4 cut up by byte
+  range (also when the server ignores ranges), protected init segments, segments and qualities refused with nothing
+  saved, retries, a missing segment failing the download, running again fetching only what is missing, gaps, live
+  streams (recorded until they end, segments missed, stopping a recording, a playlist that stops changing), pausing
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -127,9 +135,10 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 ## Phase 3: Stream downloads
 - [x] Content-protection check (see CLAUDE.md, rule 1), with tests, built **before** any stream download code
 - [x] HLS: master/media playlists, variant selection (best quality by default, MP4-compatible codecs preferred), AES-128 (identity key format only)
-- [ ] HLS download: fetch the chosen playlists (live ones until they end), segments and keys
+- [x] HLS download: fetch the chosen playlists (live ones until they end), segments and keys
+- [ ] Streams in the queue and the app (choosing the quality, progress, pause/resume, stop recording)
 - [ ] DASH: MPD parsing, representation selection
-- [ ] Parallel chunk download reusing the engine
+- [x] Parallel chunk download reusing the engine (its connections, retry rules and speed limits)
 - [ ] Built-in pure C# remuxing, never re-encoding:
   - [ ] fMP4/CMAF segments → `.mp4` (merge separate audio/video tracks)
   - [ ] MPEG-TS segments → `.mp4`

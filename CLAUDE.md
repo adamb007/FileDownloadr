@@ -52,7 +52,8 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
   Streams/                ContentProtection: the single DRM check (rule 1) for playlists, manifests and segments;
                           Protection/ holds the rules per format. StreamCodecs picks the container (rule 2).
                           Hls/: playlist parsing (HlsPlaylist.Parse runs the check first), HlsVariantSelector,
-                          HlsDecryption (AES-128)
+                          HlsDecryption (AES-128), HlsDownloader (PlanAsync picks the quality; DownloadAsync saves
+                          checked segments into a folder per track, ready for remuxing)
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
                           downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
@@ -91,6 +92,9 @@ Key engine behaviour:
 - Names already taken: the engine never overwrites unless `DownloadRequest.WhenFileExists` (asked when the download
   is added, if the name is taken) answers `Replace`. That is saved as `DownloadState.ReplaceExisting` and applied only
   once the download has finished; if the file can't be replaced, the download gets a numbered name instead.
+- Streams (`HlsDownloader`): segments are fetched whole into memory (up to `MaxSegmentBytes`), decrypted, checked, then
+  written to `<sequence>.seg` via a `.tmp` file, so a saved segment has always passed the check and a rerun skips it.
+  It uses the engine's `HttpClient`, options and overall `SpeedLimiter`, and the same `RetryPolicy` as file downloads.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 
