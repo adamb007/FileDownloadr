@@ -81,6 +81,9 @@ public sealed record DashRepresentationKey
 /// <summary>Chooses a quality: the best by default, preferring codecs that go in MP4 (CLAUDE.md, rule 2), and its audio.</summary>
 public static class DashSelector
 {
+    /// <summary>Roles of audio that goes alongside the main audio rather than instead of it.</summary>
+    private static readonly string[] AlternativeRoles = ["alternate", "commentary", "supplementary", "description", "enhanced-audio-intelligibility", "emergency"];
+
     /// <summary>The adaptation sets of one kind that can be downloaded (not key frames only, for fast-forwarding).</summary>
     public static IEnumerable<DashAdaptationSet> SetsOf(DashPeriod period, DashContentType type)
     {
@@ -123,11 +126,7 @@ public static class DashSelector
         language ??= CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         return
         [
-            .. SetsOf(period, DashContentType.Audio).SelectMany(s => s.Representations.Select(r => (Set: s, Representation: r)))
-                .OrderByDescending(a => SameLanguage(a.Set.Language, language))
-                .ThenByDescending(a => IsMain(a.Set))
-                .ThenByDescending(a => StreamCodecs.ContainerFor(a.Representation.Codecs) == StreamContainer.Mp4)
-                .ThenByDescending(a => a.Representation.Bandwidth),
+            .. RankAudio(SetsOf(period, DashContentType.Audio), language, codecs => StreamCodecs.ContainerFor(codecs) == StreamContainer.Mp4),
         ];
     }
 
@@ -157,16 +156,28 @@ public static class DashSelector
 
         language ??= CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         var family = StreamCodecs.ContainerFor(representation.Codecs);
-        var audio = SetsOf(period, DashContentType.Audio)
-            .SelectMany(s => s.Representations.Select(r => (Set: s, Representation: r)))
-            .OrderByDescending(a => SameLanguage(a.Set.Language, language))
-            .ThenByDescending(a => IsMain(a.Set))
-            .ThenByDescending(a => StreamCodecs.ContainerFor([.. representation.Codecs, .. a.Representation.Codecs]) == family)
-            .ThenByDescending(a => a.Representation.Bandwidth)
+        var audio = RankAudio(SetsOf(period, DashContentType.Audio), language,
+                codecs => StreamCodecs.ContainerFor([.. representation.Codecs, .. codecs]) == family)
             .Select(a => ((DashAdaptationSet, DashRepresentation)?)a)
             .FirstOrDefault();
         return new DashSelection(period, set, representation, audio?.Item1, audio?.Item2);
     }
+
+    /// <summary>
+    /// Audio, best first: in the user's language; not commentary or description; then, in the user's language, a codec
+    /// that fits the video's file (<paramref name="fits"/>, so the file stays MP4 where it can, CLAUDE.md rule 2) before the
+    /// main role, but otherwise the main role (the original language, say) first; then the highest bit rate.
+    /// </summary>
+    private static IEnumerable<(DashAdaptationSet Set, DashRepresentation Representation)> RankAudio(
+        IEnumerable<DashAdaptationSet> sets, string language, Func<IReadOnlyList<string>, bool> fits) =>
+        sets.SelectMany(s => s.Representations.Select(r => (Set: s, Representation: r)))
+            .Select(a => (a.Set, a.Representation, Same: SameLanguage(a.Set.Language, language), Fits: fits(a.Representation.Codecs), Main: IsMain(a.Set)))
+            .OrderByDescending(a => a.Same)
+            .ThenByDescending(a => !a.Set.Roles.Any(role => AlternativeRoles.Contains(role, StringComparer.OrdinalIgnoreCase)))
+            .ThenByDescending(a => a.Same ? a.Fits : a.Main)
+            .ThenByDescending(a => a.Same ? a.Main : a.Fits)
+            .ThenByDescending(a => a.Representation.Bandwidth)
+            .Select(a => (a.Set, a.Representation));
 
     private static bool IsMain(DashAdaptationSet set) => set.Roles.Contains("main", StringComparer.OrdinalIgnoreCase);
 

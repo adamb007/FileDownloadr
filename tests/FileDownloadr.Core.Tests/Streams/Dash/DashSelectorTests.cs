@@ -82,6 +82,21 @@ public sealed class DashSelectorTests
     }
 
     [Fact]
+    public void InTheUsersLanguage_AudioThatKeepsTheFileMp4_BeatsTheMainRole_ButNotCommentary()
+    {
+        // As Shaka's "angel one" offers it: English AAC with no role, and English Opus marked main.
+        string video = Video(Rep("avc", 360, 1_000_000, "avc1.4d4015"));
+        var manifest = Parse(video + Audio("en", "opus", 84_000, "en-opus", Main) + Audio("es", "mp4a.40.2", 130_000, "es-aac") + Audio("en", "mp4a.40.2", 130_000, "en-aac"));
+        var commentary = Parse(video + Audio("en", "opus", 84_000, "en-opus", Main)
+            + Audio("en", "mp4a.40.2", 130_000, "en-commentary", """<Role schemeIdUri="urn:mpeg:dash:role:2011" value="commentary"/>"""));
+
+        Assert.Equal("en-aac", DashSelector.Choose(manifest, "en").Audio!.Id);
+        Assert.Equal(StreamContainer.Mp4, DashSelector.Choose(manifest, "en").Container);
+        Assert.Equal("en-opus", DashSelector.Choose(manifest, "ja").Audio!.Id); // No Japanese: the main audio, whatever its codec.
+        Assert.Equal("en-opus", DashSelector.Choose(commentary, "en").Audio!.Id);
+    }
+
+    [Fact]
     public void AudioInsideTheVideo_NeedsNoOther()
     {
         var manifest = Parse(Video(Rep("muxed", 720, 3_000_000, "avc1.64001f,mp4a.40.2")) + Audio("en", "mp4a.40.2", 128_000, "aac"));
