@@ -1,0 +1,9 @@
+{
+  "name": "filedownloadr-browser",
+  "private": true,
+  "description": "The FileDownloadr browser extension (extension/) and its tests (tests/*.test.js, run with: npm test).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

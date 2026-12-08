@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "FileDownloadr",
+  "version": "0.1.0",
+  "description": "Hands your downloads to the FileDownloadr app, with the site's cookies, so they download faster and can be paused and resumed.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsVxOGLKjD+Wz+rPuJmMfjlOrxYZCrSDUyjmoOu1yqRkSwoqq6k+PLxIUMtMs5AgJO5BTD711cC30n7pJM0/NEUccv8DugPB2Gw+ist6SBYoSXnDhTbLUiLsiuGVMRH/VPEUD10co9uAA2ahcQPjuMq9THEXR1nCwBZG45Qh+wC1zhsmqRAXm0pm3nfAh7q6CNmrgXxTYqyls8mRIIp/zr7Hz5dUhpcWEu7r+Xo+xJQx+ksm/WBxYjz/CezQ0p8/4GUhioXX64IQCTPzxvktYNwDYrHqFm6tQJ1obt6fb16b4KThnVWF/3Q2EaWf2h/sW9xfZFSDFsCVMZmr7eB1QBwIDAQAB",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": ["downloads", "nativeMessaging", "cookies", "contextMenus", "storage", "notifications"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content.js"], "all_frames": true, "run_at": "document_start" }
+  ],
+  "action": {
+    "default_title": "FileDownloadr",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+  },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+}

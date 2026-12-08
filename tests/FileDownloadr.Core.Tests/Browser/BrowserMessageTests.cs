@@ -272,6 +272,27 @@ public class BrowserMessageTests
         Assert.Equal(NativeHostManifest.ChromiumExtensionIds[0], id);
     }
 
+    [Fact]
+    public void TheExtension_AgreesWithTheApp_OnTheHostTheKeyAndYouTube()
+    {
+        string extension = Path.Combine(TestRoot(), "browser", "extension");
+        string common = File.ReadAllText(Path.Combine(extension, "common.js"));
+
+        Assert.Contains($"export const HOST = \"{NativeHostManifest.HostName}\";", common);
+        var neverHandled = System.Text.RegularExpressions.Regex.Match(common, @"export const NEVER_HANDLED = \[([^\]]*)\]");
+        Assert.Equal(BrowserRules.NeverHandled, neverHandled.Groups[1].Value.Split(',').Select(s => s.Trim().Trim('"')));
+
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(extension, "manifest.json")));
+        string key = File.ReadAllLines(Path.Combine(TestRoot(), "browser", "dev-key.txt")).Single(line => !line.StartsWith('#'));
+        Assert.Equal(key, manifest.RootElement.GetProperty("key").GetString());
+        Assert.Equal("not_allowed", manifest.RootElement.GetProperty("incognito").GetString());
+
+        // Only what it uses, so the stores' reviewers see nothing more: no reading pages, tabs or web traffic.
+        Assert.Equal(["downloads", "nativeMessaging", "cookies", "contextMenus", "storage", "notifications"],
+            manifest.RootElement.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(["<all_urls>"], manifest.RootElement.GetProperty("host_permissions").EnumerateArray().Select(p => p.GetString()));
+    }
+
     private static string TestRoot()
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
