@@ -1,0 +1,4 @@
+# The public key of the extension's development build. Put in manifest.json as "key", it gives the unpacked
+# extension the fixed ID inocbgmnjnfnedkeefmhhpneeijhlccl, which the native messaging host allows. Stores sign
+# their own copy, with IDs of their own (NativeHostManifest). There is no private key to keep.
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsVxOGLKjD+Wz+rPuJmMfjlOrxYZCrSDUyjmoOu1yqRkSwoqq6k+PLxIUMtMs5AgJO5BTD711cC30n7pJM0/NEUccv8DugPB2Gw+ist6SBYoSXnDhTbLUiLsiuGVMRH/VPEUD10co9uAA2ahcQPjuMq9THEXR1nCwBZG45Qh+wC1zhsmqRAXm0pm3nfAh7q6CNmrgXxTYqyls8mRIIp/zr7Hz5dUhpcWEu7r+Xo+xJQx+ksm/WBxYjz/CezQ0p8/4GUhioXX64IQCTPzxvktYNwDYrHqFm6tQJ1obt6fb16b4KThnVWF/3Q2EaWf2h/sW9xfZFSDFsCVMZmr7eB1QBwIDAQAB

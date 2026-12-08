@@ -1,7 +1,6 @@
 using System.IO.Pipes;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
+using FileDownloadr.Core.Browser;
 
 namespace FileDownloadr.App.Services;
 
@@ -98,11 +97,7 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    private static string MutexName(string name) => $"FileDownloadr.{name}.{UserTag}";
+    private static string MutexName(string name) => LocalPipes.NameFor(name);
 
-    private static string PipeName(string name) => $"FileDownloadr.{name}.{UserTag}";
-
-    /// <summary>Pipe names are shared by every user of the computer, so each user gets their own.</summary>
-    private static string UserTag { get; } = Convert.ToHexString(
-        SHA256.HashData(Encoding.UTF8.GetBytes($"{Environment.UserDomainName}\\{Environment.UserName}")))[..16];
+    private static string PipeName(string name) => LocalPipes.NameFor(name);
 }

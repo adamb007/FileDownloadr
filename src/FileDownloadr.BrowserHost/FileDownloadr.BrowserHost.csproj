@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Started by the browser (native messaging) and installed beside the app, which references it to copy it there. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>FileDownloadr.BrowserHost</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FileDownloadr.Core\FileDownloadr.Core.csproj" />
+  </ItemGroup>
+
+</Project>

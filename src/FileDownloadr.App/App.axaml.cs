@@ -61,6 +61,7 @@ public partial class App : Application
         var dialogs = new WindowDialogs(window);
         void PostToUi(Action action) => Dispatcher.UIThread.Post(action);
         var platform = PlatformServices.ForThisComputer(PostToUi, iconPath);
+        _ = Task.Run(BrowserHosts.RegisterInstalledHost);
         var viewModel = new MainWindowViewModel(engine, database.History, SettingsStore.Default, dialogs, platform, PostToUi);
 
         window.DataContext = viewModel;

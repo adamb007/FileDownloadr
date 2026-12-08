@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/FileDownloadr.App/FileDownloadr.App.csproj" />
+    <Project Path="src/FileDownloadr.BrowserHost/FileDownloadr.BrowserHost.csproj" />
     <Project Path="src/FileDownloadr.Cli/FileDownloadr.Cli.csproj" />
     <Project Path="src/FileDownloadr.Core/FileDownloadr.Core.csproj" />
   </Folder>

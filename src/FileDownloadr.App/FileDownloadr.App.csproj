@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FileDownloadr.Core\FileDownloadr.Core.csproj" />
+    <!-- Only to be built and copied beside the app, where browsers start it. -->
+    <ProjectReference Include="..\FileDownloadr.BrowserHost\FileDownloadr.BrowserHost.csproj" />
   </ItemGroup>
 
   <ItemGroup>
