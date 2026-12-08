@@ -69,15 +69,22 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
                           StreamJoiner: the stream's own format instead (pieces joined as sent, audio as a second file)
                           Subtitles/: WebVtt, Ttml, Srt (read and write cues), SubtitleWriter (a track's pieces into
                           one file beside the video, timed from its start)
+  Browser/                Browser integration: NativeMessaging (length-prefixed JSON frames), BrowserMessages (hello,
+                          download and result; BrowserDownload checks what the browser sent), BrowserLink (the per-user
+                          pipe from the host to the app), BrowserHostRelay (the host's work), NativeHostManifest
+                          (host name, allowed extension IDs), LocalPipes (per-user pipe names, also for SingleInstance)
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
                           downloads, History (IDownloadHistory) for finished ones; AppFolders
 src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
   ViewModels/             Main window, rows, Add Download and Settings; no Avalonia types, so testable without a UI
   Views/                  Windows (XAML) and WindowDialogs, the Avalonia implementation of Services/IDialogs
   Services/               Settings (settings.json), formatting, IDialogs, AppArguments, SingleInstance
-  Platform/               INotifications, IStartWithSystem, IPowerActions (PlatformServices); Windows/ holds the
-                          Windows implementations (toasts, Run key, sleep/shut down), compiled only for Windows
+  Platform/               INotifications, IStartWithSystem, IPowerActions (PlatformServices), IBrowserHosts (BrowserHosts);
+                          Windows/ holds the Windows implementations (toasts, Run key, sleep/shut down, native
+                          messaging registration), compiled only for Windows
+src/FileDownloadr.BrowserHost  The program browsers start for the extension (native messaging); copied beside the app
 src/FileDownloadr.Cli     Command-line harness for exercising the engine
+browser/                  The browser extension (dev-key.txt: the public key that fixes the development build's ID)
 tests/FileDownloadr.Core.Tests   xUnit v2 tests; FakeFileServer simulates HTTP servers (ranges, faults, slowness)
 tests/FileDownloadr.App.Tests    xUnit v3 + Avalonia.Headless: view models over the fake server, and windows rendered
                                  to screenshots (bin/<Config>/net10.0-windows10.0.19041.0/screenshots on Windows) to check the layout
@@ -153,6 +160,17 @@ Key engine behaviour:
   are reported at once. `DownloadManager.StopRecordingAsync` stops a live recording (saved, so a paused one is put back
   in the queue to be joined rather than recorded further). Removing a stream deletes its work folder too. Live DASH
   works out which pieces exist from the engine's `StreamClock` (a `TimeProvider`, set by tests).
+- Browser integration (plan and decisions in the roadmap): the extension talks to `FileDownloadr.BrowserHost` (native
+  messaging, host name `filedownloadr`), which answers `hello` itself and passes every other message as sent to the app
+  over a per-user pipe (`BrowserLinkServer.AppPipe`), starting the app (`--tray`, through the shell so it doesn't
+  inherit the browser's pipes) if it isn't running; whenever the app can't be reached or doesn't answer, the reply is a
+  failed `result` so the browser downloads the file itself. Nothing but messages may be written to the host's standard
+  output. Anything from the pipe is untrusted (any program of the user can open it): `BrowserDownload.Parse` keeps only
+  web links and headers safe to send again. The app replies once it has a download, not once the user has decided. The
+  app registers the host each time it starts (`BrowserHosts.RegisterInstalledHost`): manifests in the data folder's
+  `Browser` folder, and `HKCU\Software\{Google\Chrome, Microsoft\Edge, Chromium, Mozilla}\NativeMessagingHosts\filedownloadr`;
+  tests use keys and folders of their own. Allowed extension IDs are in `NativeHostManifest`. YouTube is never handled
+  (a fixed ignore list in the extension).
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 

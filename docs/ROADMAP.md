@@ -1,6 +1,6 @@
 # FileDownloadr roadmap
 
-## Current status (2026-12-07)
+## Current status (2026-12-08)
 Phases 1 and 2 are complete, apart from clicking a notification after the app has closed (left for the installer). The
 Avalonia app (`src/FileDownloadr.App`) has Current and Completed tabs, Add Download and Settings dialogs,
 pause/resume/remove, overall and per-download speed limits (presets or any value), and the number of downloads at
@@ -37,8 +37,16 @@ fMP4 and Mux's MPEG-TS HLS test streams (also as a `.ts` in their own format), A
 `.mp4`, and as `.mp4` + `.m4a` in its own format), Shaka's Angel One and a SegmentBase on-demand stream, DASH-IF's
 live test streams (template and timeline) recorded and stopped, an H.264/AAC stream forced into MKV, real WebM
 files re-muxed, and subtitles: Shaka's Sintel (ten WebVTT-in-MP4 languages, cues at the film's published times),
-Apple's bipbop MPEG-TS example (WebVTT with a timestamp map, as `.srt`) and DASH-IF's TTML-in-MP4 tracks. 840 tests pass (`dotnet test`: 702 engine, 138 app) and the build has no warnings.
-**Next step:** Phase 4 (licensing), once confirmed.
+Apple's bipbop MPEG-TS example (WebVTT with a timestamp map, as `.srt`) and DASH-IF's TTML-in-MP4 tracks.
+
+Browser integration comes before Phase 4 (agreed 2026-12-08; plan below). Step 1 is done: the browser host
+(`src/FileDownloadr.BrowserHost`, installed beside the app) that a browser extension starts through native messaging.
+It answers `hello` itself and passes downloads to the app over a per-user pipe, starting the app if it isn't running;
+the messages are checked as untrusted (web links only, headers the engine sets itself or that could add a line left
+out). The app registers the host for Chrome, Edge, Chromium and Firefox each time it starts. Nothing sends it
+downloads yet: the app's side and the extension are the next steps. 895 tests pass (`dotnet test`: 754 engine, 141
+app) and the build has no warnings.
+**Next step:** browser integration step 2 (the app taking downloads from the browser, and its settings).
 
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
@@ -62,7 +70,9 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   download (countdown, cancelling, waiting for downloads, only what the computer supports), the tray hint shown once,
   the tray tooltip, starting at sign-in (and explaining failures), links from a second copy
 - Platform pieces: command-line arguments, the single-instance pipe (a second copy refused and its arguments passed
-  on), the toast XML (escaped) and click routing, and the Windows `Run` value (in a test key of its own)
+  on), the toast XML (escaped) and click routing, and the Windows `Run` value (in a test key of its own); the browser
+  host registered for each browser and removed again (manifests and keys of the test's own), and the real host
+  program, beside the app, answering `hello` as a browser would start it and ending on a broken message
 - Stream links: the qualities offered in the Add dialog (labels with picture, bit rate and codec when there's a
   choice, the same picture with other audio listed once), the link fixed while one is chosen, the one chosen saved as
   an `.mp4`, cancelling while choosing, a protected stream refused in the dialog, a live recording shown as Recording
@@ -173,6 +183,14 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   left out, one TTML document kept byte for byte; names by language, forced and SDH; in the queue: HLS and DASH
   subtitles beside `.mp4` and `.ts`, a missing track left out, none fetched by default, protected subtitles refusing
   the download, image subtitles not offered
+- Browser (`BrowserMessageTests`, `BrowserLinkTests`): native messaging frames (byte order, cut-off and over-long
+  messages); a download's details read and checked (only web links; Host, Range, Accept-Encoding and the like left
+  out, as are headers and cookies that could add a line or aren't ASCII; the cookies and referrer read by the
+  extension replacing the request's own; long or odd details cut or dropped), the manifests and the development
+  key's extension ID; the host over real pipes: `hello` answered without the app, downloads passed on as sent and
+  replies back, the app started once when it isn't running, a failed reply when it can't be started, doesn't start in
+  time, throws or doesn't answer, a restarted app getting the next download, two browsers served at once, a broken
+  host dropped without stopping the others
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -239,6 +257,27 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [x] Saving a stream in its own format instead (setting; pieces joined as sent, separate audio beside the video)
 - [x] Subtitles saved alongside (setting, off by default): every language, WebVTT / TTML as sent or as `.srt`
 
+## Browser integration (before Phase 4)
+Decided 2026-12-08: the extension goes in the Chrome Web Store, Edge Add-ons and Firefox Add-ons, as Internet
+Download Manager's does. To stay well inside their rules, the first release only takes over the browser's own file
+downloads (nothing on pages), and YouTube and its video servers are on a fixed ignore list users can't change (a store
+rule, and YouTube's scrambled video links are too close to rule 1). The button beside videos on pages comes later
+(below), so the extension asks for every site from its first version (it needs them for cookies anyway) and the
+messages have a `source` for it already; any video it offers still goes through the app's protection check.
+- [x] 1. Native messaging: message format (`Core/Browser`), the browser host program (answers `hello`, passes
+  downloads to the app over a per-user pipe, starting the app), registration for Chrome, Edge, Chromium and Firefox
+  each time the app starts (`Platform/BrowserHosts`; Brave, Opera and Vivaldi read Chrome's key: to check in step 3)
+- [ ] 2. The app taking downloads from the browser (with their cookies, referrer and headers, kept only until the
+  download finishes) and a Browser tab in Settings: file types, minimum size, ignored sites, bypass key
+- [ ] 3. Chromium extension (Manifest V3): taking over downloads by those rules, "Download with FileDownloadr" on
+  links, the bypass key, falling back to the browser when the app declines or can't be reached; checked unpacked in
+  Chrome, Edge, Brave, Opera and Vivaldi (development ID from `browser/dev-key.txt`). Store IDs added to
+  `NativeHostManifest` once known
+- [ ] 4. Firefox (no way to take a download over before it starts: cancel and erase it instead)
+- [ ] 5. Without the extension: clipboard monitoring (off by default), dropping links on the window or tray icon, and
+  a `filedownloadr://` link handler
+- [ ] Store packages and listing text (submitted by the owner's developer accounts)
+
 ## Phase 4: Licensing
 - [ ] Trial period
 - [ ] Offline-verified signed licence keys (Ed25519)
@@ -248,14 +287,16 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 - [ ] App icon and branding
 - [ ] Code signing (Azure Trusted Signing)
 - [ ] Windows installer (MSIX and/or Inno Setup), winget; uninstalling removes the `Run` value and the
-      `AppUserModelId\FileDownloadr` key the app creates
+      `AppUserModelId\FileDownloadr` key the app creates, and the browser host's `NativeMessagingHosts\filedownloadr`
+      keys and manifests (`BrowserHosts.ForThisComputer().Unregister()`)
 - [ ] Auto-update
 
 ## TODO (later)
-- [ ] Browser integration: Manifest V3 extension (Chrome/Edge/Brave/Opera/Vivaldi, then Firefox) handing downloads to the app via Native Messaging, passing cookies, referrer and headers. Rules for file types, minimum size, bypass key and ignored sites
-- [ ] Video grabbing: detect media streams on the current page (subject to the DRM rule)
+- [ ] Video grabbing: a download button beside videos on pages (wanted long term). The extension notes the playlists
+  and media files each tab loads and hands one over as a `media` download; on pages that ask the browser for a DRM
+  module the button doesn't appear or says it's protected, and the app's check decides in any case (rule 1). Never on
+  YouTube. Best released as an update once the file-download extension is established in the stores
 - [ ] Optional ffmpeg add-on (LGPL build, run as a separate process) for real format conversion / re-encoding when the user explicitly asks for it
-- [ ] Clipboard monitoring for copied links
 - [ ] FTP support (FluentFTP, MIT)
 - [ ] Sparse/fast preallocation of `.part` files to avoid NTFS zero-filling on very large files
 - [ ] macOS port (Apple developer account, notarisation, macOS implementations of platform interfaces)
