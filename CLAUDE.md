@@ -85,7 +85,10 @@ src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
                           messaging registration), compiled only for Windows
 src/FileDownloadr.BrowserHost  The program browsers start for the extension (native messaging); copied beside the app
 src/FileDownloadr.Cli     Command-line harness for exercising the engine
-browser/                  The browser extension (dev-key.txt: the public key that fixes the development build's ID)
+browser/                  The browser extension: extension/ (Manifest V3; common.js has what needs no browser,
+                          extension.js the browser wiring, background.js only starts it; content.js reports keys held),
+                          tests/ (Node, npm test), tools/check-browser.mjs (a real headless browser against a stand-in
+                          app), dev-key.txt (the public key that fixes the development build's ID)
 tests/FileDownloadr.Core.Tests   xUnit v2 tests; FakeFileServer simulates HTTP servers (ranges, faults, slowness)
 tests/FileDownloadr.App.Tests    xUnit v3 + Avalonia.Headless: view models over the fake server, and windows rendered
                                  to screenshots (bin/<Config>/net10.0-windows10.0.19041.0/screenshots on Windows) to check the layout
@@ -177,7 +180,14 @@ Key engine behaviour:
   app registers the host each time it starts (`BrowserHosts.RegisterInstalledHost`): manifests in the data folder's
   `Browser` folder, and `HKCU\Software\{Google\Chrome, Microsoft\Edge, Chromium, Mozilla}\NativeMessagingHosts\filedownloadr`;
   tests use keys and folders of their own. Allowed extension IDs are in `NativeHostManifest`. YouTube is never handled
-  (a fixed ignore list in the extension).
+  (`BrowserRules.NeverHandled`, and the same list in the extension's `common.js`).
+- The extension offers each browser download in `downloads.onDeterminingFilename` (the browser waits for the name):
+  accepted means cancel and erase it, anything else (or no answer within a minute) means `suggest()` so the browser
+  carries on. It never offers its own downloads (its fallback for links), private-window ones (`"incognito":
+  "not_allowed"`), non-web links or YouTube. Its permissions are only what it uses (a C# test pins the list, the host
+  name, the YouTube list and the development key): no `tabs`, `scripting` or `webRequest`, so the stores' review stays
+  simple; headers it sends are the browser's user agent and languages, plus cookies from `chrome.cookies`. Keep the
+  extension plain JavaScript with no build step or dependencies. The store package leaves out the manifest's `key`.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 
@@ -186,7 +196,7 @@ Key engine behaviour:
 - Windows-first but portable: OS-specific features (tray, notifications, registry, native messaging host registration, start with Windows, shutdown when finished) go behind interfaces with only Windows implementations for now. No hard-coded `C:\` paths or `\` separators; use `Path` and `Environment.GetFolderPath`.
 - Core library code uses `ConfigureAwait(false)` (the Avalonia UI will have a synchronisation context).
 - Warnings are errors (`Directory.Build.props`). Keep the build clean.
-- Build: `dotnet build`. Test: `dotnet test`. Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
+- Build: `dotnet build`. Test: `dotnet test`. The extension's tests: `npm test` in `browser` (Node 22 or later). Run the app: `dotnet run --project src/FileDownloadr.App`. Try a download from
   the command line: `dotnet run --project src/FileDownloadr.Cli -- <url>` (a `.m3u8` or `.mpd` link is downloaded as a stream
   and remuxed; `--max-height 720` picks a smaller quality, `--record-seconds 30` stops a live recording, `--keep-format`
   saves the stream's own format, `--subtitles` / `--subtitles-srt` saves subtitles beside it). The app and the CLI share their data folder.

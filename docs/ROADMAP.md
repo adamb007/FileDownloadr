@@ -39,7 +39,7 @@ live test streams (template and timeline) recorded and stopped, an H.264/AAC str
 files re-muxed, and subtitles: Shaka's Sintel (ten WebVTT-in-MP4 languages, cues at the film's published times),
 Apple's bipbop MPEG-TS example (WebVTT with a timestamp map, as `.srt`) and DASH-IF's TTML-in-MP4 tracks.
 
-Browser integration comes before Phase 4 (agreed 2026-12-08; plan below). Steps 1 and 2 are done. The browser host
+Browser integration comes before Phase 4 (agreed 2026-12-08; plan below). Steps 1 to 3 are done. The browser host
 (`src/FileDownloadr.BrowserHost`, installed beside the app) is what a browser extension starts through native
 messaging: it answers `hello` itself and passes downloads to the app over a per-user pipe, starting the app if it isn't
 running; the messages are checked as untrusted (web links only, headers the engine sets itself or that could add a
@@ -48,8 +48,17 @@ downloads as Internet Download Manager does: by the rules in Settings > Browser 
 leave to the browser, Alt held to leave it to the browser; links the user sends from a page's menu are always taken,
 YouTube never), in the Add Download dialog filled in with the browser's name, size and page (or straight away, if
 switched off), sending the browser's cookies, referrer and headers for as long as the link stays on that site. The
-extension itself is next. 971 tests pass (`dotnet test`: 798 engine, 173 app) and the build has no warnings.
-**Next step:** browser integration step 3 (the Chromium extension).
+Chromium extension (`browser/extension`, Manifest V3) offers the browser's downloads to the app while the browser waits
+for their name (cancelled and taken off the browser's list if the app takes them, otherwise the browser carries on, also
+when the app can't be reached or doesn't answer in a minute), adds "Download with FileDownloadr" to links' menu, and
+reports the keys held as a link is pressed; it asks for nothing more than it uses (no reading pages, tabs or web
+traffic) and isn't allowed in private windows. Checked in real Edge 158, Brave and Opera (`browser/tools/check-browser.mjs`,
+headless with a throwaway profile, the host found through Chrome's key in all three): it loads, the browser starts the
+host, a clicked download reaches the app with the site's HttpOnly cookie, its name, size and referrer, accepted ones
+aren't saved by the browser and declined ones are, and Alt held goes with the download. Chrome only loads it by hand
+(Load unpacked); Vivaldi isn't installed here. 1003 tests pass (`dotnet test`: 799 engine, 173 app; `npm test` in
+`browser`: 31) and the build has no warnings.
+**Next step:** browser integration step 4 (Firefox), after a check by hand in Chrome with the real app.
 
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
@@ -204,6 +213,14 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   sizes taken), the bypass key, ignored sites with their subdomains (by link, page or referrer; not look-alikes; names
   in other alphabets), sites read from what was typed, YouTube never taken however it's sent, links and videos the user
   sent taken whatever the rules, held keys read
+- Extension (`browser/tests`, `npm test` in `browser`, Node's own test runner with stand-ins for the browser): downloads
+  offered with cookies, referrer, name, size, user agent and languages, taken off the browser's list when accepted, left
+  to the browser when declined, failed, not installed or not answered in time; not offered at all: its own, private,
+  finished, blob: and data: downloads and YouTube; the keys held (for a short while, cleared by a plain press, kept for a
+  restarted service worker, only from its own content script); the link menu (added once, the link with its page and
+  cookies, a reason shown when declined, the browser downloading it when the app can't be reached, YouTube refused);
+  and `TheExtension_AgreesWithTheApp_OnTheHostTheKeyAndYouTube` (C#) keeping its host name, YouTube list, development
+  key and permissions in step with the app
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -279,14 +296,15 @@ rule, and YouTube's scrambled video links are too close to rule 1). The button b
 messages have a `source` for it already; any video it offers still goes through the app's protection check.
 - [x] 1. Native messaging: message format (`Core/Browser`), the browser host program (answers `hello`, passes
   downloads to the app over a per-user pipe, starting the app), registration for Chrome, Edge, Chromium and Firefox
-  each time the app starts (`Platform/BrowserHosts`; Brave, Opera and Vivaldi read Chrome's key: to check in step 3)
+  each time the app starts (`Platform/BrowserHosts`; Edge, Brave and Opera found it through Chrome's key when checked)
 - [x] 2. The app taking downloads from the browser, as Internet Download Manager does (the Add Download dialog first,
   or straight away; cookies, referrer and headers kept only with the unfinished download, and only for the same site),
   and a Browser tab in Settings: file types, smallest size, ignored sites, bypass key (Alt)
-- [ ] 3. Chromium extension (Manifest V3): taking over downloads by those rules, "Download with FileDownloadr" on
-  links, the bypass key, falling back to the browser when the app declines or can't be reached; checked unpacked in
-  Chrome, Edge, Brave, Opera and Vivaldi (development ID from `browser/dev-key.txt`). Store IDs added to
-  `NativeHostManifest` once known
+- [x] 3. Chromium extension (Manifest V3, `browser/extension`): offering downloads to the app, "Download with FileDownloadr"
+  on links, the bypass key, falling back to the browser when the app declines or can't be reached; checked in Edge,
+  Brave and Opera (development ID from `browser/dev-key.txt`)
+- [ ] Checked by hand: Chrome (Load unpacked) with the real app, the Add dialog and a real site's download; Vivaldi
+- [ ] Store IDs added to `NativeHostManifest` once known; the store package leaves out `key` from the manifest
 - [ ] 4. Firefox (no way to take a download over before it starts: cancel and erase it instead)
 - [ ] 5. Without the extension: clipboard monitoring (off by default), dropping links on the window or tray icon, and
   a `filedownloadr://` link handler
