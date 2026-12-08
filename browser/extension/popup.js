@@ -10,3 +10,8 @@ try {
 } catch {
   status.textContent = "FileDownloadr isn't installed, or couldn't be reached. Downloads are left to the browser.";
 }
+
+// The video button, on unless switched off here (content.js follows the change at once).
+const videoButton = document.getElementById("videoButton");
+videoButton.checked = (await chrome.storage.local.get("videoButton")).videoButton !== false;
+videoButton.addEventListener("change", () => chrome.storage.local.set({ videoButton: videoButton.checked }));

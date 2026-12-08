@@ -387,3 +387,69 @@ describe("common pieces", () => {
     });
   });
 });
+
+describe("the video button", () => {
+  const sender = {
+    id: EXTENSION_ID,
+    url: "https://player.example.net/embed/5",
+    tab: { url: "https://example.com/films/5", title: "Big Buck Bunny / Example films" },
+  };
+
+  /** Sends the button's message as the content script does, and returns the answer shown on the button. */
+  function press(ext, url, from = sender) {
+    return new Promise((resolve) => {
+      const kept = ext.onMessage({ type: "media", url }, from, resolve);
+      assert.equal(kept, true);
+    });
+  }
+
+  test("sends the video's address with its page, title and cookies, and says so on the button", async () => {
+    const browser = fakeBrowser({ cookies: [{ name: "auth", value: "x" }] });
+    const { ext } = extension(browser);
+
+    const answer = await press(ext, "https://cdn.example.net/films/5/master.m3u8");
+
+    assert.deepEqual(answer, { ok: true, text: "Sent to FileDownloadr" });
+    assert.deepEqual(browser.calls.native[0].message, {
+      type: "download",
+      id: "media-1",
+      url: "https://cdn.example.net/films/5/master.m3u8",
+      source: "media",
+      keys: [],
+      headers: { "User-Agent": "Mozilla/5.0 Test", "Accept-Language": "en-GB,en;q=0.9" },
+      referrer: "https://player.example.net/embed/5",
+      pageUrl: "https://example.com/films/5",
+      pageTitle: "Big Buck Bunny / Example films",
+      cookies: "auth=x",
+    });
+  });
+
+  test("shows why when FileDownloadr declines it, or can't be reached", async () => {
+    const declined = fakeBrowser({ reply: { type: "result", status: "declined", message: "Not this one." } });
+    assert.deepEqual(await press(extension(declined).ext, "https://cdn.example.net/a.mp4"), { ok: false, text: "Not this one." });
+
+    const missing = fakeBrowser({ reply: new Error("Specified native messaging host not found.") });
+    assert.deepEqual(await press(extension(missing).ext, "https://cdn.example.net/a.mp4"), { ok: false, text: "FileDownloadr couldn't be reached" });
+    assert.deepEqual(missing.calls.downloads, []); // A video isn't handed to the browser instead.
+  });
+
+  test("never sends YouTube, or what isn't a web address", async () => {
+    const browser = fakeBrowser();
+    const { ext } = extension(browser);
+
+    assert.deepEqual(await press(ext, "https://rr1.googlevideo.com/videoplayback"), { ok: false, text: "FileDownloadr doesn't download from YouTube" });
+    assert.deepEqual(await press(ext, "https://cdn.example.net/a.mp4", { ...sender, url: "https://www.youtube.com/embed/1" }),
+      { ok: false, text: "FileDownloadr doesn't download from YouTube" });
+    assert.deepEqual(await press(ext, "blob:https://example.com/1"), { ok: false, text: "This video can't be downloaded" });
+    assert.deepEqual(browser.calls.native, []);
+  });
+
+  test("only listens to its own content script", () => {
+    const browser = fakeBrowser();
+    const { ext } = extension(browser);
+
+    assert.equal(ext.onMessage({ type: "media", url: "https://example.com/a.mp4" }, { ...sender, id: "another" }, () => {}), undefined);
+    assert.equal(ext.onMessage({ type: "media", url: 5 }, sender, () => {}), undefined);
+    assert.deepEqual(browser.calls.native, []);
+  });
+});

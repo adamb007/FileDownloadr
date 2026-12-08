@@ -86,9 +86,11 @@ src/FileDownloadr.App     Avalonia desktop app (MVVM with CommunityToolkit.Mvvm)
 src/FileDownloadr.BrowserHost  The program browsers start for the extension (native messaging); copied beside the app
 src/FileDownloadr.Cli     Command-line harness for exercising the engine
 browser/                  The browser extension: extension/ (Manifest V3; common.js has what needs no browser,
-                          extension.js the browser wiring, background.js only starts it; content.js reports keys held),
+                          extension.js the browser wiring, background.js only starts it; content.js reports keys held
+                          and shows the video button, media.js what it decides without the page),
                           tests/ (Node, npm test), tools/check-browser.mjs (a real headless browser against a stand-in
-                          app), dev-key.txt (the public key that fixes the development build's ID)
+                          app), tools/check-video.mjs (the video button in a real headless browser, no app needed),
+                          dev-key.txt (the public key that fixes the development build's ID)
 tests/FileDownloadr.Core.Tests   xUnit v2 tests; FakeFileServer simulates HTTP servers (ranges, faults, slowness)
 tests/FileDownloadr.App.Tests    xUnit v3 + Avalonia.Headless: view models over the fake server, and windows rendered
                                  to screenshots (bin/<Config>/net10.0-windows10.0.19041.0/screenshots on Windows) to check the layout
@@ -180,7 +182,7 @@ Key engine behaviour:
   app registers the host each time it starts (`BrowserHosts.RegisterInstalledHost`): manifests in the data folder's
   `Browser` folder, and `HKCU\Software\{Google\Chrome, Microsoft\Edge, Chromium, Mozilla}\NativeMessagingHosts\filedownloadr`;
   tests use keys and folders of their own. Allowed extension IDs are in `NativeHostManifest`. YouTube is never handled
-  (`BrowserRules.NeverHandled`, and the same list in the extension's `common.js`).
+  (`BrowserRules.NeverHandled`, and the same list in the extension's `common.js` and `media.js`).
 - The extension offers each browser download in `downloads.onDeterminingFilename` (the browser waits for the name):
   accepted means cancel and erase it, anything else (or no answer within a minute) means `suggest()` so the browser
   carries on. It never offers its own downloads (its fallback for links), private-window ones (`"incognito":
@@ -188,6 +190,15 @@ Key engine behaviour:
   name, the YouTube list and the development key): no `tabs`, `scripting` or `webRequest`, so the stores' review stays
   simple; headers it sends are the browser's user agent and languages, plus cookies from `chrome.cookies`. Keep the
   extension plain JavaScript with no build step or dependencies. The store package leaves out the manifest's `key`.
+- The video button (`content.js`, decisions in `media.js`, a classic script since content scripts aren't modules): a
+  closed shadow-DOM element, fixed just above the top right corner of the largest suitable video under the pointer
+  (inside it when there's no room), hidden 2 s after the pointer leaves both, moved into whatever is full screen. The
+  link is the video's own http(s) `currentSrc`, otherwise the first `.m3u8`/`.mpd` the page fetched (resource timing)
+  from 10 s before the video started loading; no button for videos with `mediaKeys` or an `encrypted` event (rule 1:
+  the app checks again anyway), unknown sources, small ones, or on YouTube. A click sends `{type: "media", url}` to the
+  service worker, which sends a `media` download with the tab's title (the app names the file after it,
+  `AddDownloadViewModel.VideoName`) and shows the answer on the button. `storage.local.videoButton` (the popup) turns
+  it off.
 - Speed limits wait between reads with the stall timer switched off, so a low limit is never treated as a stall.
 - Automatic decompression is disabled and `Accept-Encoding: identity` is sent, otherwise byte ranges are meaningless.
 

@@ -206,6 +206,50 @@ public class BrowserTests
     }
 
     [Fact]
+    public async Task AVideoFromTheButton_IsNamedAfterItsPage_AndTakenWhateverTheRules()
+    {
+        using var h = Harness(s => s with { TakeOverBrowserDownloads = false, BrowserFileTypes = "zip" });
+        AddDownloadViewModel? shown = null;
+        h.Dialogs.OnAddDownload = add =>
+        {
+            shown = add;
+            return Task.CompletedTask;
+        };
+        var vm = await h.LoadViewModelAsync();
+
+        var reply = vm.TakeFromBrowser(Message(new
+        {
+            type = "download",
+            id = "media-1",
+            url = Link("v/stream_720.mp4?token=1"),
+            pageUrl = "https://www.example.com/films/5",
+            pageTitle = "Big Buck Bunny / Example films",
+            source = "media",
+        }));
+
+        Assert.Equal(BrowserReply.Result("media-1", BrowserReplyStatus.Accepted), reply);
+        await h.Ui.UntilAsync(() => shown is not null);
+        Assert.Equal("Big Buck Bunny - Example films.mp4", shown!.FileName);
+        await vm.ShutdownAsync();
+    }
+
+    [Theory]
+    [InlineData("https://cdn.example.net/v/clip.mp4", "media", "My clip", "My clip.mp4")]
+    [InlineData("https://cdn.example.net/v/clip.WEBM", "media", "My clip", "My clip.webm")]
+    [InlineData("https://cdn.example.net/v/clip.mp4", "media", "My clip.mp4", "My clip.mp4")]
+    [InlineData("https://cdn.example.net/v/master.m3u8", "media", "A\\B/C", "A-B-C")] // A stream's extension comes from its codecs.
+    [InlineData("https://cdn.example.net/v/manifest.mpd", "media", "Live", "Live")]
+    [InlineData("https://cdn.example.net/videoplayback", "media", "No extension", "No extension")]
+    [InlineData("https://cdn.example.net/v/clip.mp4", "media", null, null)]
+    [InlineData("https://cdn.example.net/v/clip.mp4", "link", "A page", null)] // Only videos are named after their page.
+    public void AVideosName_ComesFromItsPagesTitle(string url, string source, string? title, string? expected)
+    {
+        var download = BrowserDownload.Parse(Message(new { type = "download", id = "1", url, pageTitle = title, source }));
+
+        Assert.Equal(expected, AddDownloadViewModel.VideoName(download));
+    }
+
+    [Fact]
     public async Task SwitchedOff_OnlyLinksTheUserSendsAreTaken()
     {
         using var h = Harness(s => s with { TakeOverBrowserDownloads = false });

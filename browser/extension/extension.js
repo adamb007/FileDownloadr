@@ -14,9 +14,9 @@ const KNOWN_KEYS = ["alt", "ctrl", "shift"];
 
 /**
  * The extension's work in the browser, as Internet Download Manager's does: the browser's downloads are offered to
- * FileDownloadr before they're saved (its settings decide which it takes; the rest carry on in the browser), and links
- * can be sent to it from the page's menu. Whenever FileDownloadr can't be reached, the browser downloads the file
- * itself, so nothing is lost.
+ * FileDownloadr before they're saved (its settings decide which it takes; the rest carry on in the browser), links can
+ * be sent to it from the page's menu, and videos from the button content.js shows over them. Whenever FileDownloadr
+ * can't be reached, the browser downloads a file itself, so nothing is lost.
  *
  * @param chrome The extension API (stand-ins in tests).
  * @param env The browser's user agent and languages, the clock (now) and, in tests, a shorter replyTimeoutMs.
@@ -147,9 +147,42 @@ export function createExtension(chrome, env) {
     }
   }
 
-  /** The keys held as a link was pressed, from the content script. */
-  function onMessage(message, sender) {
-    if (sender?.id !== chrome.runtime.id || message?.type !== "keys" || !Array.isArray(message.keys)) return undefined;
+  /**
+   * The video button was clicked: the video's address (a file, or a stream's playlist) goes to FileDownloadr like a
+   * link the user sent, named after the tab's title. The answer is shown on the button.
+   */
+  async function onVideoButton(url, sender) {
+    const page = sender.url || sender.tab?.url;
+    if (!isWebLink(url)) return { ok: false, text: "This video can't be downloaded" };
+    if (isNeverHandled(url) || isNeverHandled(page) || isNeverHandled(sender.tab?.url)) {
+      return { ok: false, text: "FileDownloadr doesn't download from YouTube" };
+    }
+
+    const reply = await send(downloadMessage({
+      ...messageBase(),
+      id: `media-${++sent}`,
+      url,
+      referrer: page,
+      pageUrl: sender.tab?.url ?? page,
+      pageTitle: sender.tab?.title,
+      cookies: await cookiesFor(url),
+      keys: [],
+      source: "media",
+    }));
+    if (reply?.status === "accepted") return { ok: true, text: "Sent to FileDownloadr" };
+    if (reply?.status === "declined") return { ok: false, text: reply.message ?? "FileDownloadr didn't take it" };
+    return { ok: false, text: "FileDownloadr couldn't be reached" };
+  }
+
+  /** From the content script: the keys held as a link was pressed, or the video button clicked. */
+  function onMessage(message, sender, sendResponse) {
+    if (sender?.id !== chrome.runtime.id) return undefined;
+    if (message?.type === "media" && typeof message.url === "string") {
+      onVideoButton(message.url, sender).then(sendResponse, () => sendResponse({ ok: false, text: "Something went wrong" }));
+      return true; // Answered later.
+    }
+
+    if (message?.type !== "keys" || !Array.isArray(message.keys)) return undefined;
     lastKeys = { keys: message.keys.filter((key) => KNOWN_KEYS.includes(key)), time: env.now() };
     try {
       Promise.resolve(chrome.storage.session.set({ lastKeys })).catch(() => {});

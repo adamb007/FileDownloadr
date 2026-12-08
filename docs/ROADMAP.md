@@ -51,14 +51,21 @@ switched off), sending the browser's cookies, referrer and headers for as long a
 Chromium extension (`browser/extension`, Manifest V3) offers the browser's downloads to the app while the browser waits
 for their name (cancelled and taken off the browser's list if the app takes them, otherwise the browser carries on, also
 when the app can't be reached or doesn't answer in a minute), adds "Download with FileDownloadr" to links' menu, and
-reports the keys held as a link is pressed; it asks for nothing more than it uses (no reading pages, tabs or web
-traffic) and isn't allowed in private windows. Checked in real Edge 158, Brave and Opera (`browser/tools/check-browser.mjs`,
+reports the keys held as a link is pressed; it asks for nothing more than it uses (no tabs, scripting or web traffic
+permissions) and isn't allowed in private windows. Checked in real Edge 158, Brave and Opera (`browser/tools/check-browser.mjs`,
 headless with a throwaway profile, the host found through Chrome's key in all three): it loads, the browser starts the
 host, a clicked download reaches the app with the site's HttpOnly cookie, its name, size and referrer, accepted ones
-aren't saved by the browser and declined ones are, and Alt held goes with the download. Chrome only loads it by hand
-(Load unpacked); Vivaldi isn't installed here. 1003 tests pass (`dotnet test`: 799 engine, 173 app; `npm test` in
-`browser`: 31) and the build has no warnings.
-**Next step:** browser integration step 4 (Firefox), after a check by hand in Chrome with the real app.
+aren't saved by the browser and declined ones are, and Alt held goes with the download; and by hand in Chrome with the
+real app (Load unpacked), which took the download over. Vivaldi isn't installed here. Videos on pages get a Download
+button hanging just above their top right corner, as Internet Download Manager's does (shown while the pointer is over
+the video, switched off in the extension's popup): it sends the file the video plays, or the HLS/DASH playlist the page
+fetched for it, to the app as a `media` download named after the page's title (taken whatever the rules, YouTube
+never); it doesn't appear on protected videos (given decryption keys or asking for them) or when the source isn't
+known, and the app's protection check decides in any case. Checked in real Edge 158 (`browser/tools/check-video.mjs`:
+placement, staying while pointed at, a file and an HLS playlist sent with the page's title, none over a MediaSource
+video with no playlist or a Clear Key protected one, none when switched off). 1030 tests pass (`dotnet test`: 799
+engine, 182 app; `npm test` in `browser`: 49) and the build has no warnings.
+**Next step:** browser integration step 4 (Firefox).
 
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
@@ -90,7 +97,8 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   dialog shown when that fails, saying why), a link changed to another site sent without them, each rule (types,
   case, size, the bypass key and other keys, ignored sites by link or page, YouTube, links the user sent, switched
   off), messages it can't use answered as failed, the Browser settings saved and used, refused with a reason, and
-  hand-edited values checked; the Browser tab and the dialog from the browser in screenshots
+  hand-edited values checked; a video from the button named after its page's title and taken whatever the rules; the
+  Browser tab and the dialog from the browser in screenshots
 - Stream links: the qualities offered in the Add dialog (labels with picture, bit rate and codec when there's a
   choice, the same picture with other audio listed once), the link fixed while one is chosen, the one chosen saved as
   an `.mp4`, cancelling while choosing, a protected stream refused in the dialog, a live recording shown as Recording
@@ -291,9 +299,10 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
 Decided 2026-12-08: the extension goes in the Chrome Web Store, Edge Add-ons and Firefox Add-ons, as Internet
 Download Manager's does. To stay well inside their rules, the first release only takes over the browser's own file
 downloads (nothing on pages), and YouTube and its video servers are on a fixed ignore list users can't change (a store
-rule, and YouTube's scrambled video links are too close to rule 1). The button beside videos on pages comes later
-(below), so the extension asks for every site from its first version (it needs them for cookies anyway) and the
-messages have a `source` for it already; any video it offers still goes through the app's protection check.
+rule, and YouTube's scrambled video links are too close to rule 1). The button over videos on pages was asked for
+early and is built (3a below); whether it goes in the first store release or comes as an update is still to be
+decided (advised: an update, once the file-download version is established; its popup switch can turn it off). Any
+video it offers still goes through the app's protection check.
 - [x] 1. Native messaging: message format (`Core/Browser`), the browser host program (answers `hello`, passes
   downloads to the app over a per-user pipe, starting the app), registration for Chrome, Edge, Chromium and Firefox
   each time the app starts (`Platform/BrowserHosts`; Edge, Brave and Opera found it through Chrome's key when checked)
@@ -303,7 +312,12 @@ messages have a `source` for it already; any video it offers still goes through 
 - [x] 3. Chromium extension (Manifest V3, `browser/extension`): offering downloads to the app, "Download with FileDownloadr"
   on links, the bypass key, falling back to the browser when the app declines or can't be reached; checked in Edge,
   Brave and Opera (development ID from `browser/dev-key.txt`)
-- [ ] Checked by hand: Chrome (Load unpacked) with the real app, the Add dialog and a real site's download; Vivaldi
+- [x] 3a. The video Download button, as Internet Download Manager's (hanging just above a video's top right corner,
+  inside it when there's no room): the file the video plays or the playlist the page fetched for it, sent as a `media`
+  download named after the page's title; not on protected videos, unknown sources, small ones or YouTube; a switch in
+  the popup; checked in Edge (`browser/tools/check-video.mjs`)
+- [x] Checked by hand: Chrome (Load unpacked) with the real app taking a download over
+- [ ] Checked by hand: Vivaldi; the video button on real sites in Chrome
 - [ ] Store IDs added to `NativeHostManifest` once known; the store package leaves out `key` from the manifest
 - [ ] 4. Firefox (no way to take a download over before it starts: cancel and erase it instead)
 - [ ] 5. Without the extension: clipboard monitoring (off by default), dropping links on the window or tray icon, and
@@ -324,10 +338,9 @@ messages have a `source` for it already; any video it offers still goes through 
 - [ ] Auto-update
 
 ## TODO (later)
-- [ ] Video grabbing: a download button beside videos on pages (wanted long term). The extension notes the playlists
-  and media files each tab loads and hands one over as a `media` download; on pages that ask the browser for a DRM
-  module the button doesn't appear or says it's protected, and the app's check decides in any case (rule 1). Never on
-  YouTube. Best released as an update once the file-download extension is established in the stores
+- [ ] Video button: a choice when a page has loaded several playlists for one video (only the first one fetched
+  around the time it started loading is sent now); a player in a frame whose playlist the top page fetched isn't
+  matched (each frame only sees what it fetched itself)
 - [ ] Optional ffmpeg add-on (LGPL build, run as a separate process) for real format conversion / re-encoding when the user explicitly asks for it
 - [ ] FTP support (FluentFTP, MIT)
 - [ ] Sparse/fast preallocation of `.part` files to avoid NTFS zero-filling on very large files

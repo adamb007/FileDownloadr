@@ -41,7 +41,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     {
         var add = new AddDownloadViewModel(manager, dialogs, settings, download.Url.AbsoluteUri)
         {
-            FileName = download.FileName ?? "",
+            FileName = download.FileName ?? VideoName(download) ?? "",
             _fromBrowser = download,
         };
 
@@ -49,6 +49,24 @@ public sealed partial class AddDownloadViewModel : ObservableObject
         string?[] details = [download.Size is { } size ? Format.Bytes(size) : null, site is null ? null : $"from {site.Host}"];
         add.Details = details.Any(d => d is not null) ? string.Join(", ", details.OfType<string>()) : null;
         return add;
+    }
+
+    /// <summary>
+    /// A video from the page's button is named after the page, as its address rarely says what it is (such as
+    /// master.m3u8): the title with a file's own extension, or none for a stream (it gets one from its codecs). Slashes
+    /// would be read as folders, so they become dashes.
+    /// </summary>
+    internal static string? VideoName(BrowserDownload download)
+    {
+        if (download.Source != BrowserDownloadSource.Media || download.PageTitle is not { } title)
+            return null;
+
+        string name = title.Replace('/', '-').Replace('\\', '-').Trim();
+        string extension = Path.GetExtension(download.Url.AbsolutePath);
+        bool isStream = Core.Streams.Hls.HlsLinks.IsPlaylistLink(download.Url) || Core.Streams.Dash.DashLinks.IsManifestLink(download.Url);
+        return isStream || extension.Length is 0 or > 6 || name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+            ? name
+            : name + extension.ToLowerInvariant();
     }
 
     /// <summary>What the browser said about a download it handed over, such as "12.3 MB, from example.com".</summary>

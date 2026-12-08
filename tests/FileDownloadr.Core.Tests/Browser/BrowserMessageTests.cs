@@ -282,6 +282,11 @@ public class BrowserMessageTests
         var neverHandled = System.Text.RegularExpressions.Regex.Match(common, @"export const NEVER_HANDLED = \[([^\]]*)\]");
         Assert.Equal(BrowserRules.NeverHandled, neverHandled.Groups[1].Value.Split(',').Select(s => s.Trim().Trim('"')));
 
+        // The video button's script can't import common.js (content scripts aren't modules), so it has its own copy.
+        string media = File.ReadAllText(Path.Combine(extension, "media.js"));
+        var buttonNeverShown = System.Text.RegularExpressions.Regex.Match(media, @"const NEVER_HANDLED = \[([^\]]*)\]");
+        Assert.Equal(BrowserRules.NeverHandled, buttonNeverShown.Groups[1].Value.Split(',').Select(s => s.Trim().Trim('"')));
+
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(extension, "manifest.json")));
         string key = File.ReadAllLines(Path.Combine(TestRoot(), "browser", "dev-key.txt")).Single(line => !line.StartsWith('#'));
         Assert.Equal(key, manifest.RootElement.GetProperty("key").GetString());
