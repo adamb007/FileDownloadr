@@ -39,14 +39,17 @@ live test streams (template and timeline) recorded and stopped, an H.264/AAC str
 files re-muxed, and subtitles: Shaka's Sintel (ten WebVTT-in-MP4 languages, cues at the film's published times),
 Apple's bipbop MPEG-TS example (WebVTT with a timestamp map, as `.srt`) and DASH-IF's TTML-in-MP4 tracks.
 
-Browser integration comes before Phase 4 (agreed 2026-12-08; plan below). Step 1 is done: the browser host
-(`src/FileDownloadr.BrowserHost`, installed beside the app) that a browser extension starts through native messaging.
-It answers `hello` itself and passes downloads to the app over a per-user pipe, starting the app if it isn't running;
-the messages are checked as untrusted (web links only, headers the engine sets itself or that could add a line left
-out). The app registers the host for Chrome, Edge, Chromium and Firefox each time it starts. Nothing sends it
-downloads yet: the app's side and the extension are the next steps. 895 tests pass (`dotnet test`: 754 engine, 141
-app) and the build has no warnings.
-**Next step:** browser integration step 2 (the app taking downloads from the browser, and its settings).
+Browser integration comes before Phase 4 (agreed 2026-12-08; plan below). Steps 1 and 2 are done. The browser host
+(`src/FileDownloadr.BrowserHost`, installed beside the app) is what a browser extension starts through native
+messaging: it answers `hello` itself and passes downloads to the app over a per-user pipe, starting the app if it isn't
+running; the messages are checked as untrusted (web links only, headers the engine sets itself or that could add a
+line left out). The app registers the host for Chrome, Edge, Chromium and Firefox each time it starts, and takes the
+downloads as Internet Download Manager does: by the rules in Settings > Browser (file types, smallest size, sites to
+leave to the browser, Alt held to leave it to the browser; links the user sends from a page's menu are always taken,
+YouTube never), in the Add Download dialog filled in with the browser's name, size and page (or straight away, if
+switched off), sending the browser's cookies, referrer and headers for as long as the link stays on that site. The
+extension itself is next. 971 tests pass (`dotnet test`: 798 engine, 173 app) and the build has no warnings.
+**Next step:** browser integration step 3 (the Chromium extension).
 
 
 App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless runner needs it):
@@ -73,6 +76,12 @@ App tests (`tests/FileDownloadr.App.Tests`, xunit v3 because Avalonia's headless
   on), the toast XML (escaped) and click routing, and the Windows `Run` value (in a test key of its own); the browser
   host registered for each browser and removed again (manifests and keys of the test's own), and the real host
   program, beside the app, answering `hello` as a browser would start it and ending on a broken message
+- Browser downloads (`BrowserTests`): one from the browser shown in the Add dialog (name, size, site) and downloaded
+  with the browser's cookies, referrer and headers, cancelling it, starting straight away without the dialog (and the
+  dialog shown when that fails, saying why), a link changed to another site sent without them, each rule (types,
+  case, size, the bypass key and other keys, ignored sites by link or page, YouTube, links the user sent, switched
+  off), messages it can't use answered as failed, the Browser settings saved and used, refused with a reason, and
+  hand-edited values checked; the Browser tab and the dialog from the browser in screenshots
 - Stream links: the qualities offered in the Add dialog (labels with picture, bit rate and codec when there's a
   choice, the same picture with other audio listed once), the link fixed while one is chosen, the one chosen saved as
   an `.mp4`, cancelling while choosing, a protected stream refused in the dialog, a live recording shown as Recording
@@ -191,6 +200,10 @@ Engine test coverage (`tests/FileDownloadr.Core.Tests`):
   replies back, the app started once when it isn't running, a failed reply when it can't be started, doesn't start in
   time, throws or doesn't answer, a restarted app getting the next download, two browsers served at once, a broken
   host dropped without stopping the others
+- Browser rules (`BrowserRulesTests`): the file type from the browser's name or the link, the smallest size (unknown
+  sizes taken), the bypass key, ignored sites with their subdomains (by link, page or referrer; not look-alikes; names
+  in other alphabets), sites read from what was typed, YouTube never taken however it's sent, links and videos the user
+  sent taken whatever the rules, held keys read
 - Unit tests: `SegmentPlanner`, `FileNameResolver`, `FilePaths`, `HttpRequests`, `ResourceProbe`, progress maths, option
   validation
 - Database (`DownloadDatabase`): every field round-trips, oldest first (saving again keeps the order), unreadable rows
@@ -267,8 +280,9 @@ messages have a `source` for it already; any video it offers still goes through 
 - [x] 1. Native messaging: message format (`Core/Browser`), the browser host program (answers `hello`, passes
   downloads to the app over a per-user pipe, starting the app), registration for Chrome, Edge, Chromium and Firefox
   each time the app starts (`Platform/BrowserHosts`; Brave, Opera and Vivaldi read Chrome's key: to check in step 3)
-- [ ] 2. The app taking downloads from the browser (with their cookies, referrer and headers, kept only until the
-  download finishes) and a Browser tab in Settings: file types, minimum size, ignored sites, bypass key
+- [x] 2. The app taking downloads from the browser, as Internet Download Manager does (the Add Download dialog first,
+  or straight away; cookies, referrer and headers kept only with the unfinished download, and only for the same site),
+  and a Browser tab in Settings: file types, smallest size, ignored sites, bypass key (Alt)
 - [ ] 3. Chromium extension (Manifest V3): taking over downloads by those rules, "Download with FileDownloadr" on
   links, the bypass key, falling back to the browser when the app declines or can't be reached; checked unpacked in
   Chrome, Edge, Brave, Opera and Vivaldi (development ID from `browser/dev-key.txt`). Store IDs added to

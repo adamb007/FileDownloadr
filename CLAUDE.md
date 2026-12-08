@@ -70,7 +70,8 @@ src/FileDownloadr.Core    Engine. No UI and no OS-specific code.
                           Subtitles/: WebVtt, Ttml, Srt (read and write cues), SubtitleWriter (a track's pieces into
                           one file beside the video, timed from its start)
   Browser/                Browser integration: NativeMessaging (length-prefixed JSON frames), BrowserMessages (hello,
-                          download and result; BrowserDownload checks what the browser sent), BrowserLink (the per-user
+                          download and result; BrowserDownload checks what the browser sent), BrowserRules (which
+                          downloads the app takes over), BrowserLink (the per-user
                           pipe from the host to the app), BrowserHostRelay (the host's work), NativeHostManifest
                           (host name, allowed extension IDs), LocalPipes (per-user pipe names, also for SingleInstance)
   Storage/                DownloadDatabase (SQLite, Microsoft.Data.Sqlite): States (IDownloadStateStore) for unfinished
@@ -166,7 +167,13 @@ Key engine behaviour:
   inherit the browser's pipes) if it isn't running; whenever the app can't be reached or doesn't answer, the reply is a
   failed `result` so the browser downloads the file itself. Nothing but messages may be written to the host's standard
   output. Anything from the pipe is untrusted (any program of the user can open it): `BrowserDownload.Parse` keeps only
-  web links and headers safe to send again. The app replies once it has a download, not once the user has decided. The
+  web links and headers safe to send again. The app replies once it has a download, not once the user has decided
+  (`MainWindowViewModel.TakeFromBrowser`, on the UI thread): `BrowserRules.Check` (from Settings > Browser) declines what
+  the browser should keep (wrong type, too small, an ignored site by link, page or referrer, the bypass key held; links
+  and videos the user sent are always taken; YouTube never), otherwise it's added as Internet Download Manager does: in
+  the Add Download dialog (`AddDownloadViewModel.FromBrowser`), or straight away if `ConfirmBrowserDownloads` is off
+  (the dialog then shows only when that fails). The browser's headers go with the download only while its link stays
+  on the same host and port, and are kept in its saved state only until it finishes (the history has none). The
   app registers the host each time it starts (`BrowserHosts.RegisterInstalledHost`): manifests in the data folder's
   `Browser` folder, and `HKCU\Software\{Google\Chrome, Microsoft\Edge, Chromium, Mozilla}\NativeMessagingHosts\filedownloadr`;
   tests use keys and folders of their own. Allowed extension IDs are in `NativeHostManifest`. YouTube is never handled
