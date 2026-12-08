@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using FileDownloadr.App.Platform;
 using FileDownloadr.App.Services;
 using System.Collections.ObjectModel;
+using FileDownloadr.Core.Browser;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Streams.Subtitles;
@@ -21,6 +22,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         IfFileExists = settings.IfFileExists;
         StreamOutput = settings.StreamOutput;
         Subtitles = settings.Subtitles;
+        TakeOverBrowserDownloads = settings.TakeOverBrowserDownloads;
+        ConfirmBrowserDownloads = settings.ConfirmBrowserDownloads;
+        BrowserFileTypes = settings.BrowserFileTypes;
+        BrowserMinimumSizeKb = settings.BrowserMinimumSizeKb;
+        IgnoredSites = string.Join(Environment.NewLine, settings.IgnoredSites);
+        BrowserBypassKey = BypassKeys.FirstOrDefault(k => k.Key == settings.BrowserBypassKey) ?? BypassKeys[0];
         Categories = [.. settings.Categories.Select(c => new CategoryEditor(this, c.Folder, c.Extensions))];
         Connections = settings.Connections;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
@@ -142,6 +149,38 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Take over the browser's downloads by the rules below (the rest of the Browser tab).</summary>
+    [ObservableProperty]
+    public partial bool TakeOverBrowserDownloads { get; set; }
+
+    /// <summary>Show the Add Download dialog for downloads from the browser; otherwise they start at once.</summary>
+    [ObservableProperty]
+    public partial bool ConfirmBrowserDownloads { get; set; }
+
+    [ObservableProperty]
+    public partial string BrowserFileTypes { get; set; }
+
+    [ObservableProperty]
+    public partial long BrowserMinimumSizeKb { get; set; }
+
+    /// <summary>One site a line.</summary>
+    [ObservableProperty]
+    public partial string IgnoredSites { get; set; }
+
+    [ObservableProperty]
+    public partial BypassKeyChoice BrowserBypassKey { get; set; }
+
+    /// <summary>The keys that can leave a download to the browser, Alt (as Internet Download Manager has it) first.</summary>
+    public static IReadOnlyList<BypassKeyChoice> BypassKeys { get; } =
+    [
+        new("Alt", BrowserKeys.Alt),
+        new("Ctrl", BrowserKeys.Ctrl),
+        new("Shift", BrowserKeys.Shift),
+        new("No key", BrowserKeys.None),
+    ];
+
+    public static long MaxBrowserMinimumSizeKb => AppSettings.MaxBrowserMinimumSizeKb;
+
     /// <summary>Why the settings can't be saved yet, such as a folder name that can't be used.</summary>
     [ObservableProperty]
     public partial string? Error { get; private set; }
@@ -179,6 +218,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         IfFileExists = IfFileExists,
         StreamOutput = StreamOutput,
         Subtitles = Subtitles,
+        TakeOverBrowserDownloads = TakeOverBrowserDownloads,
+        ConfirmBrowserDownloads = ConfirmBrowserDownloads,
+        BrowserFileTypes = BrowserFileTypes,
+        BrowserMinimumSizeKb = BrowserMinimumSizeKb,
+        IgnoredSites = [.. SiteLines()],
+        BrowserBypassKey = BrowserBypassKey.Key,
         Categories = [.. Categories.Where(c => !c.IsBlank).Select(c => new FileCategory { Folder = c.Folder.Trim(), Extensions = c.Extensions })],
         Connections = Connections,
         MaxConcurrentDownloads = MaxConcurrentDownloads,
@@ -217,9 +262,25 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
         }
 
+        if (TakeOverBrowserDownloads && FileCategories.ParseExtensions(BrowserFileTypes).Count == 0)
+        {
+            Error = "Enter the file types to take from the browser, such as \"zip exe\".";
+            return false;
+        }
+
+        if (SiteLines().FirstOrDefault(line => BrowserRules.SiteName(line) is null) is { } notASite)
+        {
+            Error = $"\"{notASite}\" isn't a site. Enter one a line, such as example.com.";
+            return false;
+        }
+
         Error = null;
         return true;
     }
+
+    /// <summary>The ignored sites as typed, one a line, blank lines left out.</summary>
+    private IEnumerable<string> SiteLines() =>
+        (IgnoredSites ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     [RelayCommand]
     private void AddCategory() => Categories.Add(new CategoryEditor(this, "", ""));
@@ -263,3 +324,6 @@ public sealed partial class CategoryEditor(SettingsViewModel owner, string folde
     [RelayCommand]
     private void Remove() => owner.Remove(this);
 }
+
+/// <summary>A key that can be chosen to leave a download to the browser.</summary>
+public sealed record BypassKeyChoice(string Label, BrowserKeys Key);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FileDownloadr.Core.Browser;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Streams.Subtitles;
@@ -27,6 +28,24 @@ public sealed record AppSettings
 
     /// <summary>Whether a stream's subtitles are saved beside it, and how: not at all (the default), as sent, or as SubRip.</summary>
     public SubtitleOutput Subtitles { get; init; } = SubtitleOutput.None;
+
+    /// <summary>Take over the browser's downloads (with the FileDownloadr extension) by the rules below.</summary>
+    public bool TakeOverBrowserDownloads { get; init; } = true;
+
+    /// <summary>Show the Add Download dialog for a download from the browser, as Internet Download Manager does; otherwise it starts at once.</summary>
+    public bool ConfirmBrowserDownloads { get; init; } = true;
+
+    /// <summary>The file types taken over from the browser, such as "zip exe iso".</summary>
+    public string BrowserFileTypes { get; init; } = BrowserRules.DefaultFileTypes;
+
+    /// <summary>Smaller files (in KB) are left to the browser; 0 takes them whatever their size.</summary>
+    public long BrowserMinimumSizeKb { get; init; }
+
+    /// <summary>Sites whose downloads are left to the browser, such as "example.com".</summary>
+    public IReadOnlyList<string> IgnoredSites { get; init; } = [];
+
+    /// <summary>Held while starting a download in the browser, it's left to the browser.</summary>
+    public BrowserKeys BrowserBypassKey { get; init; } = BrowserKeys.Alt;
 
     /// <summary>Connections for each new download.</summary>
     public int Connections { get; init; } = DownloadRequest.DefaultConnections;
@@ -65,11 +84,30 @@ public sealed record AppSettings
         IfFileExists = Enum.IsDefined(IfFileExists) ? IfFileExists : FileExistsPreference.Rename,
         StreamOutput = Enum.IsDefined(StreamOutput) ? StreamOutput : StreamOutput.Remux,
         Subtitles = Enum.IsDefined(Subtitles) ? Subtitles : SubtitleOutput.None,
+        BrowserFileTypes = BrowserFileTypes is null ? BrowserRules.DefaultFileTypes : FileCategories.FormatExtensions(BrowserFileTypes),
+        BrowserMinimumSizeKb = Math.Clamp(BrowserMinimumSizeKb, 0, MaxBrowserMinimumSizeKb),
+        IgnoredSites = IgnoredSites is null ? [] : [.. IgnoredSites.Select(BrowserRules.SiteName).OfType<string>().Distinct()],
+        BrowserBypassKey = BrowserBypassKey is BrowserKeys.None or BrowserKeys.Alt or BrowserKeys.Ctrl or BrowserKeys.Shift
+            ? BrowserBypassKey
+            : BrowserKeys.Alt,
         Categories = Categories is null
             ? FileCategories.Defaults
             : [.. Categories.Where(c => c is not null && FileCategories.CheckFolderName(c.Folder) is null
                 && FileCategories.ParseExtensions(c.Extensions).Count > 0)
                 .Select(c => new FileCategory { Folder = c.Folder.Trim(), Extensions = FileCategories.FormatExtensions(c.Extensions) })],
+    };
+
+    /// <summary>The largest minimum size for browser downloads, in KB (1 TB): more is surely a typing mistake.</summary>
+    public const long MaxBrowserMinimumSizeKb = 1L << 30;
+
+    /// <summary>The rules for taking over the browser's downloads.</summary>
+    public BrowserRules ToBrowserRules() => new()
+    {
+        Enabled = TakeOverBrowserDownloads,
+        FileTypes = BrowserFileTypes,
+        MinimumSize = BrowserMinimumSizeKb * 1024,
+        IgnoredSites = IgnoredSites,
+        BypassKey = BrowserBypassKey,
     };
 
     /// <summary>For a new download saved in <paramref name="folder"/>: picks the subfolder for its type, if sorting is on.</summary>

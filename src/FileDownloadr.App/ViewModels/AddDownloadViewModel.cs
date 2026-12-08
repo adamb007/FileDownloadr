@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FileDownloadr.App.Services;
+using FileDownloadr.Core.Browser;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
@@ -20,6 +21,7 @@ public sealed partial class AddDownloadViewModel : ObservableObject
     private readonly AppSettings _settings;
     private CancellationTokenSource? _checking;
     private TaskCompletionSource<StreamQuality>? _choosing;
+    private BrowserDownload? _fromBrowser;
 
     public AddDownloadViewModel(DownloadManager manager, IDialogs dialogs, AppSettings settings, string? url)
     {
@@ -30,6 +32,30 @@ public sealed partial class AddDownloadViewModel : ObservableObject
         Folder = settings.DownloadFolder;
         Connections = settings.Connections;
     }
+
+    /// <summary>
+    /// A download handed over by the browser: its link and the name the browser gave it, with its size and page shown.
+    /// Its cookies and other headers are sent as long as the link stays on the same site.
+    /// </summary>
+    public static AddDownloadViewModel FromBrowser(DownloadManager manager, IDialogs dialogs, AppSettings settings, BrowserDownload download)
+    {
+        var add = new AddDownloadViewModel(manager, dialogs, settings, download.Url.AbsoluteUri)
+        {
+            FileName = download.FileName ?? "",
+            _fromBrowser = download,
+        };
+
+        var site = download.Page ?? (download.Headers.TryGetValue("Referer", out string? referrer) ? new Uri(referrer) : null);
+        string?[] details = [download.Size is { } size ? Format.Bytes(size) : null, site is null ? null : $"from {site.Host}"];
+        add.Details = details.Any(d => d is not null) ? string.Join(", ", details.OfType<string>()) : null;
+        return add;
+    }
+
+    /// <summary>What the browser said about a download it handed over, such as "12.3 MB, from example.com".</summary>
+    public string? Details { get; private set; }
+
+    /// <summary>Take a stream's best quality without asking, for a download added without showing the dialog.</summary>
+    public bool ChooseBestQuality { get; set; }
 
     /// <summary>Asks the window to close.</summary>
     public event EventHandler? CloseRequested;
@@ -143,7 +169,10 @@ public sealed partial class AddDownloadViewModel : ObservableObject
                     FileName = string.IsNullOrWhiteSpace(FileName) ? null : FileName.Trim(),
                     ChooseSubfolder = _settings.SubfolderChooser(Folder.Trim()),
                     WhenFileExists = WhenFileExists(ui),
-                    ChooseStreamQuality = (variants, ct) => OnUiAsync(ui, () => ChooseQualityAsync(variants, ct)),
+                    ChooseStreamQuality = ChooseBestQuality
+                        ? (variants, _) => Task.FromResult(variants[0])
+                        : (variants, ct) => OnUiAsync(ui, () => ChooseQualityAsync(variants, ct)),
+                    Headers = BrowserHeadersFor(url),
                     StreamOutput = _settings.StreamOutput,
                     Subtitles = _settings.Subtitles,
                     MaxConnections = Math.Clamp(Connections, 1, DownloadRequest.MaxAllowedConnections),
@@ -180,6 +209,16 @@ public sealed partial class AddDownloadViewModel : ObservableObject
             SelectedQuality = null;
         }
     }
+
+    /// <summary>
+    /// The browser's cookies and headers, for a link still on the site the browser gave (a different one mustn't get
+    /// that site's cookies); none if the link was changed to another site or didn't come from the browser.
+    /// </summary>
+    private IReadOnlyDictionary<string, string>? BrowserHeadersFor(Uri url) =>
+        _fromBrowser is { } browser && string.Equals(url.IdnHost, browser.Url.IdnHost, StringComparison.OrdinalIgnoreCase)
+            && url.Port == browser.Url.Port
+            ? browser.Headers
+            : null;
 
     /// <summary>Shows a stream's qualities and waits for one to be chosen (Add clicked) or the dialog to be cancelled.</summary>
     private async Task<StreamQuality> ChooseQualityAsync(IReadOnlyList<StreamQuality> variants, CancellationToken cancellationToken)

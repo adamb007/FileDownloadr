@@ -9,6 +9,7 @@ using FileDownloadr.App.Platform;
 using FileDownloadr.App.Services;
 using FileDownloadr.App.ViewModels;
 using FileDownloadr.App.Views;
+using FileDownloadr.Core.Browser;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Http;
 using FileDownloadr.Core.Storage;
@@ -80,6 +81,22 @@ public partial class App : Application
 
         Dispatcher.UIThread.Post(() => _started = StartAsync(viewModel, arguments.Link));
         Instance?.Listen(args => Dispatcher.UIThread.Post(() => _ = OnSecondCopyAsync(args)));
+
+        // Downloads from the browser extension, passed on by the browser host; only the copy that runs takes them.
+        if (Instance is not null)
+        {
+            var browser = BrowserLinkServer.Start(BrowserLinkServer.AppPipe,
+                (message, _) => Dispatcher.UIThread.InvokeAsync(() => FromBrowserAsync(message)));
+            desktop.Exit += (_, _) => browser.Dispose();
+        }
+    }
+
+    private async Task<BrowserReply> FromBrowserAsync(byte[] message)
+    {
+        await _started;
+        return _exiting
+            ? BrowserReply.Result(BrowserMessages.Peek(message).Id, BrowserReplyStatus.Failed, "FileDownloadr is closing.")
+            : _viewModel!.TakeFromBrowser(message);
     }
 
     private async Task StartAsync(MainWindowViewModel viewModel, string? link)

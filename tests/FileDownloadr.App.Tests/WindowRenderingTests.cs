@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using FileDownloadr.App.Tests.Infrastructure;
 using FileDownloadr.App.ViewModels;
 using FileDownloadr.App.Views;
+using FileDownloadr.Core.Browser;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Files;
 using FileDownloadr.Core.Queue;
@@ -340,10 +341,43 @@ public class WindowRenderingTests
     }
 
     [AvaloniaFact]
+    public async Task AddDownloadDialog_FromTheBrowser_ShowsItsNameSizeAndSite()
+    {
+        using var h = new AppHarness([]);
+        var manager = await DownloadManager.LoadAsync(h.Engine.Engine);
+        var download = BrowserDownload.Parse(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            type = "download",
+            url = "https://downloads.example.com/releases/editor-setup-4.2.exe",
+            fileName = "editor-setup-4.2.exe",
+            fileSize = 88_604_672,
+            pageUrl = "https://www.example.com/editor/download",
+        }));
+        var add = AddDownloadViewModel.FromBrowser(manager, h.Dialogs,
+            new Services.AppSettings { DownloadFolder = @"C:\Users\Me\Downloads", SortIntoFolders = true }, download);
+
+        var window = new AddDownloadWindow { DataContext = add };
+        window.Show();
+        var texts = Capture(window, "add-download-browser");
+
+        Assert.Contains("84.5 MB, from www.example.com", texts);
+        Assert.Equal("editor-setup-4.2.exe", window.GetVisualDescendants().OfType<TextBox>().Select(t => t.Text).ElementAt(2));
+        Assert.Contains("Goes in the Programs subfolder (sorted by type)", texts);
+        window.Close();
+        await manager.DisposeAsync();
+    }
+
+    [AvaloniaFact]
     public void SettingsDialog_ShowsTheCurrentSettings()
     {
         var platform = new FakePlatform { IsEnabled = true };
-        var current = new Services.AppSettings { DownloadFolder = @"D:\Downloads", Connections = 6, ShowNotifications = false };
+        var current = new Services.AppSettings
+        {
+            DownloadFolder = @"D:\Downloads",
+            Connections = 6,
+            ShowNotifications = false,
+            IgnoredSites = ["intranet.example", "updates.example.com"],
+        };
         var settings = new SettingsViewModel(current, new FakeDialogs(), platform.Services);
         var window = new SettingsWindow { DataContext = settings };
         window.Show();
@@ -394,6 +428,26 @@ public class WindowRenderingTests
         Click(window, window.FindControl<RadioButton>("SubtitlesAsSrtOption")!);
         Assert.Equal(SubtitleOutput.Srt, settings.Subtitles);
         Assert.Equal([false, false, true], subtitleOptions.Select(name => window.FindControl<RadioButton>(name)!.IsChecked));
+
+        // The browser: its downloads taken by type, size, site and key, with the Add dialog first.
+        window.FindControl<TabControl>("Pages")!.SelectedIndex = 3;
+        texts = Capture(window, "settings-browser");
+        Assert.Contains("Take over downloads from the browser", texts);
+        Assert.Contains("Show the Add Download dialog first", texts);
+        Assert.Contains("Downloads from YouTube are always left to the browser.", texts);
+        Assert.Equal(true, window.FindControl<CheckBox>("TakeOverBrowserBox")!.IsChecked);
+        Assert.Equal(true, window.FindControl<CheckBox>("ConfirmBrowserBox")!.IsChecked);
+        Assert.Equal(BrowserRules.DefaultFileTypes, window.FindControl<TextBox>("BrowserFileTypesBox")!.Text);
+        Assert.Equal("intranet.example" + Environment.NewLine + "updates.example.com", window.FindControl<TextBox>("IgnoredSitesBox")!.Text);
+        Assert.Equal("Alt", ((BypassKeyChoice)window.FindControl<ComboBox>("BypassKeyBox")!.SelectedItem!).Label);
+        Click(window, window.FindControl<CheckBox>("TakeOverBrowserBox")!);
+        Assert.False(settings.TakeOverBrowserDownloads);
+        Assert.False(window.FindControl<CheckBox>("ConfirmBrowserBox")!.IsEffectivelyEnabled);
+        Assert.False(window.FindControl<TextBox>("IgnoredSitesBox")!.IsEffectivelyEnabled);
+        Capture(window, "settings-browser-off");
+        Click(window, window.FindControl<CheckBox>("TakeOverBrowserBox")!);
+        Assert.True(settings.TakeOverBrowserDownloads);
+
         window.FindControl<TabControl>("Pages")!.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
 

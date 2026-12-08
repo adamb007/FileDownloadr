@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FileDownloadr.App.Platform;
 using FileDownloadr.App.Services;
+using FileDownloadr.Core.Browser;
 using FileDownloadr.Core.Downloads;
 using FileDownloadr.Core.Queue;
 using FileDownloadr.Core.Storage;
@@ -232,7 +233,71 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (_manager is null)
             return;
 
-        var add = new AddDownloadViewModel(_manager, _dialogs, Settings, url);
+        await ShowAddDownloadAsync(new AddDownloadViewModel(_manager, _dialogs, Settings, url));
+    }
+
+    /// <summary>
+    /// Answers a message from the browser extension (passed on by the browser host); on the UI thread. A download the
+    /// rules let through is accepted at once and added (<see cref="AddFromBrowserAsync"/>) while the browser carries
+    /// on; one they don't is declined, so the browser downloads it itself.
+    /// </summary>
+    public BrowserReply TakeFromBrowser(byte[] message)
+    {
+        var (type, id) = BrowserMessages.Peek(message);
+        if (type != BrowserMessages.DownloadType)
+            return BrowserReply.Result(id, BrowserReplyStatus.Failed, "This version of FileDownloadr doesn't understand that message.");
+        if (_manager is null)
+            return BrowserReply.Result(id, BrowserReplyStatus.Failed, "FileDownloadr isn't ready yet.");
+
+        BrowserDownload download;
+        try
+        {
+            download = BrowserDownload.Parse(message);
+        }
+        catch (InvalidDataException ex)
+        {
+            return BrowserReply.Result(id, BrowserReplyStatus.Failed, ex.Message);
+        }
+
+        if (Settings.ToBrowserRules().Check(download) is { } reason)
+            return BrowserReply.Result(id, BrowserReplyStatus.Declined, reason);
+
+        _ = AddFromBrowserAsync(download);
+        return BrowserReply.Result(id, BrowserReplyStatus.Accepted);
+    }
+
+    /// <summary>
+    /// Adds a download from the browser: in the Add Download dialog, filled in, or straight away if the settings say
+    /// so (then the dialog only shows if it can't be added as it is, saying why).
+    /// </summary>
+    public async Task AddFromBrowserAsync(BrowserDownload download)
+    {
+        if (_manager is null)
+            return;
+
+        var add = AddDownloadViewModel.FromBrowser(_manager, _dialogs, Settings, download);
+        if (!Settings.ConfirmBrowserDownloads)
+        {
+            add.ChooseBestQuality = true;
+            await add.AddCommand.ExecuteAsync(null);
+            if (add.Added is { } added)
+            {
+                // Its "added" event may still be on its way to the UI thread.
+                if (Find(added.Id) is null)
+                    OnAddedOrChanged(added);
+                return;
+            }
+
+            add.ChooseBestQuality = false;
+        }
+
+        _dialogs.ShowMainWindow();
+        await ShowAddDownloadAsync(add);
+    }
+
+    /// <summary>Shows the Add Download dialog, then selects the download if one was added.</summary>
+    private async Task ShowAddDownloadAsync(AddDownloadViewModel add)
+    {
         await _dialogs.ShowAddDownloadAsync(add);
         if (add.Added is { } item)
         {

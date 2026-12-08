@@ -26,6 +26,9 @@
                 <TextBlock Text="Link" />
                 <TextBox x:Name="UrlBox" Text="{Binding Url}" PlaceholderText="https://example.com/file.zip"
                          IsEnabled="{Binding CanEdit}" />
+                <!-- From the browser: its size and the site it came from. -->
+                <TextBlock x:Name="DetailsText" Classes="secondary" Text="{Binding Details}"
+                           IsVisible="{Binding Details, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
 
             <!-- A stream link offered in several qualities: choose one, then Add. -->

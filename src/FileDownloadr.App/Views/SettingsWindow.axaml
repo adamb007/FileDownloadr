@@ -173,6 +173,65 @@
                     </RadioButton>
                 </StackPanel>
             </TabItem>
+
+            <TabItem Header="Browser">
+                <DockPanel Margin="14,16,14,16">
+                    <CheckBox x:Name="TakeOverBrowserBox" DockPanel.Dock="Top" IsChecked="{Binding TakeOverBrowserDownloads}">
+                        <StackPanel>
+                            <TextBlock Text="Take over downloads from the browser" TextWrapping="Wrap" />
+                            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                                       Text="With the FileDownloadr extension. Links can also be sent from a page's right-click menu, whatever is set here." />
+                        </StackPanel>
+                    </CheckBox>
+
+                    <TextBlock DockPanel.Dock="Bottom" Classes="secondary" TextWrapping="Wrap" Margin="0,12,0,0"
+                               Text="Downloads from YouTube are always left to the browser." />
+
+                    <StackPanel DockPanel.Dock="Top" Spacing="14" Margin="0,14,0,0" IsEnabled="{Binding TakeOverBrowserDownloads}">
+                        <CheckBox x:Name="ConfirmBrowserBox" IsChecked="{Binding ConfirmBrowserDownloads}">
+                            <StackPanel>
+                                <TextBlock Text="Show the Add Download dialog first" TextWrapping="Wrap" />
+                                <TextBlock Classes="secondary" TextWrapping="Wrap"
+                                           Text="Otherwise they start straight away, with the name the browser gave them." />
+                            </StackPanel>
+                        </CheckBox>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="File types to take" />
+                            <TextBox x:Name="BrowserFileTypesBox" Text="{Binding BrowserFileTypes}" TextWrapping="Wrap"
+                                     MinHeight="64" PlaceholderText="zip exe iso" />
+                        </StackPanel>
+
+                        <Grid ColumnDefinitions="*,16,Auto" RowDefinitions="Auto,14,Auto">
+                            <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                                <TextBlock Text="Smallest file to take, in KB" />
+                                <TextBlock Classes="secondary" Text="0 takes files of any size." />
+                            </StackPanel>
+                            <NumericUpDown Grid.Row="0" Grid.Column="2" Value="{Binding BrowserMinimumSizeKb}" Minimum="0"
+                                           Maximum="{Binding MaxBrowserMinimumSizeKb}" Increment="100" FormatString="0" Width="130" />
+
+                            <StackPanel Grid.Row="2" VerticalAlignment="Center">
+                                <TextBlock Text="Leave a download to the browser while holding" />
+                                <TextBlock Classes="secondary" Text="Hold it as you click the link." />
+                            </StackPanel>
+                            <ComboBox x:Name="BypassKeyBox" Grid.Row="2" Grid.Column="2" Width="130"
+                                      ItemsSource="{Binding BypassKeys}" SelectedItem="{Binding BrowserBypassKey}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:BypassKeyChoice">
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+
+                    <DockPanel Margin="0,14,0,0" IsEnabled="{Binding TakeOverBrowserDownloads}">
+                        <TextBlock DockPanel.Dock="Top" Text="Sites to leave to the browser, one a line" Margin="0,0,0,6" />
+                        <TextBox x:Name="IgnoredSitesBox" Text="{Binding IgnoredSites}" AcceptsReturn="True" TextWrapping="NoWrap"
+                                 VerticalContentAlignment="Top" PlaceholderText="example.com" />
+                    </DockPanel>
+                </DockPanel>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

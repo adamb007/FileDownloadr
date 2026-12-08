@@ -112,6 +112,9 @@ public sealed record BrowserDownload
 
     public BrowserDownloadSource Source { get; init; }
 
+    /// <summary>Keys held when the download was started, for the bypass key (<see cref="BrowserRules.BypassKey"/>).</summary>
+    public BrowserKeys Keys { get; init; }
+
     /// <summary>Reads a <c>download</c> message.</summary>
     /// <exception cref="InvalidDataException">It isn't one, or its link isn't a web link.</exception>
     public static BrowserDownload Parse(ReadOnlyMemory<byte> message)
@@ -162,8 +165,17 @@ public sealed record BrowserDownload
             Page = WebLink(sent.PageUrl),
             PageTitle = Text(sent.PageTitle),
             Source = sent.Source ?? BrowserDownloadSource.Download,
+            Keys = HeldKeys(sent.Keys),
         };
     }
+
+    private static BrowserKeys HeldKeys(string?[]? keys) => (keys ?? []).Aggregate(BrowserKeys.None, (held, key) => held | key switch
+    {
+        "alt" => BrowserKeys.Alt,
+        "ctrl" => BrowserKeys.Ctrl,
+        "shift" => BrowserKeys.Shift,
+        _ => BrowserKeys.None, // Such as a key a newer extension knows about.
+    });
 
     private static Uri? WebLink(string? text) =>
         Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
@@ -203,7 +215,8 @@ public sealed record BrowserDownload
         string? MimeType,
         string? PageUrl,
         string? PageTitle,
-        BrowserDownloadSource? Source);
+        BrowserDownloadSource? Source,
+        string?[]? Keys);
 }
 
 /// <summary>The app's (or the host's) answer to a message.</summary>
